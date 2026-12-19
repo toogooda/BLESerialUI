@@ -37,6 +37,8 @@ const appState = {
   banner: null as { type: 'toast' | 'error'; message: string } | null,
   bannerTimer: 0 as number,
   confirmModal: null as { title: string; message: string; token: string } | null,
+  pendingAction: null as { kind: 'item' | 'toggle' | 'pick' | 'ap' | 'back' | 'submit'; token: string } | null,
+  pendingTimer: 0 as number,
   showLog: false,
   logs: [] as LogEntry[],
   deferredInstall: null as BeforeInstallPromptEvent | null,
@@ -96,6 +98,23 @@ function safeHref(url: string): string {
   return '#';
 }
 
+function clearPending(): void {
+  window.clearTimeout(appState.pendingTimer);
+  appState.pendingAction = null;
+}
+
+function setPending(kind: 'item' | 'toggle' | 'pick' | 'ap' | 'back' | 'submit', token: string): void {
+  window.clearTimeout(appState.pendingTimer);
+  appState.pendingAction = { kind, token };
+  // Safety timeout so UI never stays locked if a BLE reply is missed
+  appState.pendingTimer = window.setTimeout(() => {
+    if (appState.pendingAction) {
+      appState.pendingAction = null;
+      render();
+    }
+  }, 6000);
+}
+
 const parser = new ProtocolParser((ev: ProtocolEvent) => {
   switch (ev.type) {
     case 'enq':
@@ -106,20 +125,24 @@ const parser = new ProtocolParser((ev: ProtocolEvent) => {
       addLog('rx', ev.line);
       break;
     case 'busy':
+      clearPending();
       appState.busyMessage = ev.message;
       render();
       break;
     case 'toast':
+      clearPending();
       appState.busyMessage = null;
       showBanner('toast', ev.message);
       render();
       break;
     case 'error':
+      clearPending();
       appState.busyMessage = null;
       showBanner('error', ev.message);
       render();
       break;
     case 'screen':
+      clearPending();
       appState.busyMessage = null;
       appState.screen = ev.screen;
       render();
@@ -145,6 +168,7 @@ async function connectBle(): Promise<void> {
         onTxLog: (line) => addLog('tx', line === '' ? '(empty line / cancel)' : line),
         onDisconnect: () => {
           addLog('sys', 'Device disconnected');
+          clearPending();
           appState.transport = null;
           appState.screen = null;
           appState.busyMessage = null;
@@ -191,6 +215,7 @@ function startDemo(): void {
 
 async function disconnect(): Promise<void> {
   const t = appState.transport;
+  clearPending();
   appState.transport = null;
   appState.screen = null;
   appState.busyMessage = null;
@@ -206,6 +231,7 @@ async function sendToken(token: string): Promise<void> {
   try {
     await appState.transport.sendLine(token);
   } catch (err) {
+    clearPending();
     const msg = err instanceof Error ? err.message : String(err);
     showBanner('error', `Send failed: ${msg}`);
     render();
@@ -214,11 +240,14 @@ async function sendToken(token: string): Promise<void> {
 
 function handleBack(): void {
   const screen = appState.screen;
-  if (!screen || screen.backToken === undefined) return;
+  if (!screen || screen.backToken === undefined || appState.pendingAction) return;
+  setPending('back', screen.backToken);
+  render();
   void sendToken(screen.backToken);
 }
 
 function handleItemClick(item: ItemElement): void {
+  if (appState.pendingAction) return;
   if (item.confirm) {
     appState.confirmModal = {
       title: item.label,
@@ -228,7 +257,31 @@ function handleItemClick(item: ItemElement): void {
     render();
     return;
   }
+  setPending('item', item.token);
+  render();
   void sendToken(item.token);
+}
+
+function handleDirectTokenClick(kind: 'toggle' | 'pick' | 'ap', token: string): void {
+  if (appState.pendingAction || !appState.screen) return;
+
+  // Optimistic instant visual update for toggles and pick lists
+  if (kind === 'toggle') {
+    const el = appState.screen.elements.find((e) => e.kind === 'toggle' && e.token === token);
+    if (el && el.kind === 'toggle') {
+      el.checked = !el.checked;
+    }
+  } else if (kind === 'pick') {
+    for (const el of appState.screen.elements) {
+      if (el.kind === 'pick') {
+        el.selected = el.token === token;
+      }
+    }
+  }
+
+  setPending(kind, token);
+  render();
+  void sendToken(token);
 }
 
 function signalBarsSvg(rssi: number): string {
@@ -257,9 +310,9 @@ function renderBanner(): string {
 function renderConnectView(): string {
   const supported = isWebBluetoothSupported();
   return `
-    <div class="min-h-dvh flex flex-col items-center justify-center p-4 sm:p-6">
-      <div class="w-full max-w-md space-y-4">
-        <div class="flex items-center justify-between px-1">
+    <div id="layoutFrame" class="h-dvh overflow-hidden flex flex-col items-center p-3 sm:p-6">
+      <div id="layoutColumn" class="w-full max-w-lg max-h-full flex flex-col gap-4 min-h-0">
+        <div class="flex items-center justify-between px-1 shrink-0">
           <div class="flex items-center gap-2.5">
             <div class="w-9 h-9 rounded-2xl bg-gradient-to-br from-sky-500 to-blue-600 flex items-center justify-center shadow-md shadow-sky-500/20">
               <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
@@ -281,7 +334,7 @@ function renderConnectView(): string {
 
         ${renderBanner()}
 
-        <div class="screen-enter rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl shadow-slate-900/5 dark:shadow-black/30 p-6 space-y-5">
+        <div id="mainCardScroll" class="screen-enter rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl shadow-slate-900/5 dark:shadow-black/30 p-6 space-y-5 overflow-y-auto min-h-0 thin-scroll">
           <div class="space-y-1.5">
             <h2 class="text-lg font-semibold tracking-tight">Connect to Your Device</h2>
             <p class="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
@@ -361,8 +414,8 @@ function renderInputForm(input: InputElement): string {
               </div>
             </div>` : ''}
         </div>
-        <button type="submit" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 text-white font-semibold text-sm shadow-lg shadow-sky-500/20 hover:brightness-105 active:scale-[0.99] transition">
-          Save Value
+        <button type="submit" ${appState.pendingAction ? 'disabled' : ''} class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 text-white font-semibold text-sm shadow-lg shadow-sky-500/20 hover:brightness-105 active:scale-[0.99] transition disabled:opacity-60 flex items-center justify-center gap-2">
+          ${appState.pendingAction?.kind === 'submit' ? '<span class="w-4 h-4 rounded-full border-2 border-white/40 border-t-white animate-spin"></span><span>Saving…</span>' : '<span>Save Value</span>'}
         </button>
       </form>`;
   }
@@ -382,8 +435,8 @@ function renderInputForm(input: InputElement): string {
           class="flex-1 bg-transparent text-base outline-none min-w-0" />
         ${isPass ? `<button type="button" data-action="toggle-pass-vis" class="text-xs font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 px-2 py-1 rounded-lg">Show</button>` : ''}
       </div>
-      <button type="submit" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 text-white font-semibold text-sm shadow-lg shadow-sky-500/20 hover:brightness-105 active:scale-[0.99] transition">
-        Submit
+      <button type="submit" ${appState.pendingAction ? 'disabled' : ''} class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 text-white font-semibold text-sm shadow-lg shadow-sky-500/20 hover:brightness-105 active:scale-[0.99] transition disabled:opacity-60 flex items-center justify-center gap-2">
+        ${appState.pendingAction?.kind === 'submit' ? '<span class="w-4 h-4 rounded-full border-2 border-white/40 border-t-white animate-spin"></span><span>Sending…</span>' : '<span>Submit</span>'}
       </button>
     </form>`;
 }
@@ -446,51 +499,67 @@ function renderScreenContent(): string {
             </a>`;
 
         case 'item': {
+          const isPending = appState.pendingAction?.kind === 'item' && appState.pendingAction.token === el.token;
+          const isLocked = Boolean(appState.pendingAction);
           const styleCls =
             el.style === 'accent'
               ? 'bg-gradient-to-r from-sky-500 to-blue-600 text-white border-transparent shadow-md shadow-sky-500/20 hover:brightness-105'
               : el.style === 'danger'
               ? 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 hover:border-rose-500 text-rose-600 dark:text-rose-400'
+              : isPending
+              ? 'bg-sky-500/5 border-sky-500'
               : 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 hover:border-sky-500';
           const subCls = el.style === 'accent' ? 'text-white/80' : 'text-slate-500 dark:text-slate-400';
+          const spinnerCls = el.style === 'accent' ? 'border-white/40 border-t-white' : 'border-slate-300 dark:border-slate-700 border-t-sky-500';
           return `
-            <button data-item-idx="${idx}" class="w-full text-left px-4 py-3.5 rounded-2xl border ${styleCls} flex items-center justify-between gap-3 transition active:scale-[0.99]">
+            <button data-item-idx="${idx}" ${isLocked ? 'disabled' : ''} class="w-full text-left px-4 py-3.5 rounded-2xl border ${styleCls} flex items-center justify-between gap-3 transition active:scale-[0.99] ${isLocked && !isPending ? 'opacity-65' : ''}">
               <div class="min-w-0">
                 <div class="text-sm font-semibold truncate">${escapeHtml(el.label)}</div>
                 ${el.subtext ? `<div class="text-xs ${subCls} truncate mt-0.5">${escapeHtml(el.subtext)}</div>` : ''}
               </div>
               <div class="flex items-center gap-2 shrink-0">
-                ${el.badge ? `<span class="text-xs px-2.5 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-medium">${escapeHtml(el.badge)}</span>` : ''}
-                ${!el.style ? `<svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>` : ''}
+                ${el.badge && !isPending ? `<span class="text-xs px-2.5 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-medium">${escapeHtml(el.badge)}</span>` : ''}
+                ${isPending ? `<span class="w-4 h-4 rounded-full border-2 ${spinnerCls} animate-spin"></span>` : !el.style ? `<svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>` : ''}
               </div>
             </button>`;
         }
 
-        case 'toggle':
+        case 'toggle': {
+          const isPending = appState.pendingAction?.kind === 'toggle' && appState.pendingAction.token === el.token;
+          const isLocked = Boolean(appState.pendingAction);
           return `
-            <button data-send-token="${escapeHtml(el.token)}" class="w-full text-left px-4 py-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 hover:border-sky-500 flex items-center justify-between gap-3 transition active:scale-[0.99]">
+            <button data-send-token="${escapeHtml(el.token)}" data-token-kind="toggle" ${isLocked ? 'disabled' : ''} class="w-full text-left px-4 py-3.5 rounded-2xl border ${isPending ? 'border-sky-500 bg-sky-500/5' : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 hover:border-sky-500'} flex items-center justify-between gap-3 transition active:scale-[0.99] ${isLocked && !isPending ? 'opacity-65' : ''}">
               <div class="min-w-0">
-                <div class="text-sm font-semibold truncate">${escapeHtml(el.label)}</div>
+                <div class="text-sm font-semibold truncate flex items-center gap-2">
+                  <span class="truncate">${escapeHtml(el.label)}</span>
+                  ${isPending ? '<span class="w-3.5 h-3.5 rounded-full border-2 border-slate-300 dark:border-slate-700 border-t-sky-500 animate-spin shrink-0"></span>' : ''}
+                </div>
                 ${el.subtext ? `<div class="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">${escapeHtml(el.subtext)}</div>` : ''}
               </div>
-              <div class="w-12 h-6.5 rounded-full p-0.5 transition shrink-0 flex items-center ${el.checked ? 'justify-end bg-sky-500' : 'justify-start bg-slate-300 dark:bg-slate-700'}">
+              <div class="w-12 h-6.5 rounded-full p-0.5 transition-all duration-150 shrink-0 flex items-center ${el.checked ? 'justify-end bg-sky-500' : 'justify-start bg-slate-300 dark:bg-slate-700'} ${isPending ? 'opacity-80' : ''}">
                 <div class="w-5.5 h-5.5 rounded-full bg-white shadow"></div>
               </div>
             </button>`;
+        }
 
-        case 'pick':
+        case 'pick': {
+          const isPending = appState.pendingAction?.kind === 'pick' && appState.pendingAction.token === el.token;
+          const isLocked = Boolean(appState.pendingAction);
           return `
-            <button data-send-token="${escapeHtml(el.token)}" class="w-full text-left px-4 py-3.5 rounded-2xl border ${el.selected ? 'border-sky-500 bg-sky-500/5' : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 hover:border-sky-500'} flex items-center justify-between gap-3 transition active:scale-[0.99]">
+            <button data-send-token="${escapeHtml(el.token)}" data-token-kind="pick" ${isLocked ? 'disabled' : ''} class="w-full text-left px-4 py-3.5 rounded-2xl border ${el.selected ? 'border-sky-500 bg-sky-500/5' : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 hover:border-sky-500'} flex items-center justify-between gap-3 transition active:scale-[0.99] ${isLocked && !isPending ? 'opacity-65' : ''}">
               <span class="text-sm font-medium">${escapeHtml(el.label)}</span>
-              <span class="w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${el.selected ? 'border-sky-500 bg-sky-500 text-white' : 'border-slate-300 dark:border-slate-700'}">
+              ${isPending ? '<span class="w-4 h-4 rounded-full border-2 border-slate-300 dark:border-slate-700 border-t-sky-500 animate-spin shrink-0"></span>' : `<span class="w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${el.selected ? 'border-sky-500 bg-sky-500 text-white' : 'border-slate-300 dark:border-slate-700'}">
                 ${el.selected ? '<svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>' : ''}
-              </span>
+              </span>`}
             </button>`;
+        }
 
         case 'ap': {
+          const isPending = appState.pendingAction?.kind === 'ap' && appState.pendingAction.token === el.token;
+          const isLocked = Boolean(appState.pendingAction);
           const isCurrent = Boolean(screen.currentSsid && screen.currentSsid === el.ssid);
           return `
-            <button data-send-token="${escapeHtml(el.token)}" class="w-full text-left px-4 py-3.5 rounded-2xl border ${isCurrent ? 'border-emerald-500/50 bg-emerald-500/5' : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 hover:border-sky-500'} flex items-center justify-between gap-3 transition active:scale-[0.99]">
+            <button data-send-token="${escapeHtml(el.token)}" data-token-kind="ap" ${isLocked ? 'disabled' : ''} class="w-full text-left px-4 py-3.5 rounded-2xl border ${isPending ? 'border-sky-500 bg-sky-500/5' : isCurrent ? 'border-emerald-500/50 bg-emerald-500/5' : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 hover:border-sky-500'} flex items-center justify-between gap-3 transition active:scale-[0.99] ${isLocked && !isPending ? 'opacity-65' : ''}">
               <div class="min-w-0">
                 <div class="text-sm font-semibold flex items-center gap-2">
                   <span class="truncate">${escapeHtml(el.ssid)}</span>
@@ -499,8 +568,7 @@ function renderScreenContent(): string {
                 <div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${el.rssi} dBm · ${el.secured ? 'Secured (WPA)' : 'Open network'}</div>
               </div>
               <div class="flex items-center gap-2.5 shrink-0">
-                ${el.secured ? '<svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>' : ''}
-                ${signalBarsSvg(el.rssi)}
+                ${isPending ? '<span class="w-4 h-4 rounded-full border-2 border-slate-300 dark:border-slate-700 border-t-sky-500 animate-spin"></span>' : `${el.secured ? '<svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>' : ''}${signalBarsSvg(el.rssi)}`}
               </div>
             </button>`;
         }
@@ -517,12 +585,12 @@ function renderScreenContent(): string {
 function renderLogDrawer(): string {
   if (!appState.showLog) return '';
   return `
-    <div class="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-sm">
+    <div id="logDrawer" class="shrink-0 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2.5 shadow-sm">
       <div class="flex items-center justify-between">
         <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Developer Wire Log</span>
         <button data-action="clear-log" class="text-xs text-slate-400 hover:text-slate-700 dark:hover:text-slate-200">Clear</button>
       </div>
-      <div id="logEntries" class="font-mono text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 max-h-48 overflow-y-auto space-y-1">
+      <div id="logEntries" class="font-mono text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 h-32 overflow-y-auto space-y-1 thin-scroll">
         ${formatLogEntries()}
       </div>
       <form data-form="raw-send" class="flex gap-2">
@@ -575,19 +643,20 @@ function renderConnectedView(): string {
   const transport = appState.transport!;
   const screen = appState.screen;
   const hasBack = screen?.backToken !== undefined && !appState.busyMessage;
+  const isBackPending = appState.pendingAction?.kind === 'back';
   const title = screen?.title || transport.deviceName;
   const sub = screen?.subtitle || (screen?.currentSsid ? `Current Wi-Fi: ${screen.currentSsid}` : `${transport.deviceName} · Connected`);
 
   return `
-    <div class="min-h-dvh flex flex-col items-center p-3 sm:p-6">
-      <div class="w-full max-w-lg space-y-3 my-auto">
-        <div class="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl shadow-slate-900/5 dark:shadow-black/30 overflow-hidden flex flex-col">
-          <!-- Header -->
-          <header class="px-4 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+    <div id="layoutFrame" class="h-dvh overflow-hidden flex flex-col items-center p-3 sm:p-6">
+      <div id="layoutColumn" class="w-full max-w-lg max-h-full flex flex-col gap-3 min-h-0">
+        <div class="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl shadow-slate-900/5 dark:shadow-black/30 overflow-hidden flex flex-col min-h-0">
+          <!-- Pinned Header -->
+          <header class="shrink-0 px-4 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
             <div class="flex items-center gap-2.5 min-w-0">
               ${hasBack ? `
-                <button data-action="back" class="w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex items-center justify-center hover:border-sky-500 active:scale-95 transition shrink-0" aria-label="Back">
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+                <button data-action="back" ${appState.pendingAction ? 'disabled' : ''} class="w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex items-center justify-center hover:border-sky-500 active:scale-95 transition shrink-0" aria-label="Back">
+                  ${isBackPending ? '<span class="w-4 h-4 rounded-full border-2 border-slate-300 dark:border-slate-700 border-t-sky-500 animate-spin"></span>' : '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>'}
                 </button>` : ''}
               <div class="min-w-0">
                 <div class="flex items-center gap-2">
@@ -605,10 +674,10 @@ function renderConnectedView(): string {
             </div>
           </header>
 
-          ${appState.banner ? `<div class="px-4 pt-3">${renderBanner()}</div>` : ''}
+          ${appState.banner ? `<div class="shrink-0 px-4 pt-3">${renderBanner()}</div>` : ''}
 
-          <!-- Screen Body -->
-          <main class="p-4 sm:p-5 min-h-[340px]">
+          <!-- Scrollable Screen Body -->
+          <main id="mainCardScroll" class="p-4 sm:p-5 overflow-y-auto min-h-0 thin-scroll">
             ${renderScreenContent()}
           </main>
         </div>
@@ -669,6 +738,7 @@ function bindEvents(root: HTMLElement): void {
           if (appState.confirmModal) {
             const tok = appState.confirmModal.token;
             appState.confirmModal = null;
+            setPending('item', tok);
             render();
             void sendToken(tok);
           }
@@ -697,7 +767,8 @@ function bindEvents(root: HTMLElement): void {
   root.querySelectorAll<HTMLElement>('[data-send-token]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const tok = btn.dataset.sendToken;
-      if (tok !== undefined) void sendToken(tok);
+      const kind = (btn.dataset.tokenKind as 'toggle' | 'pick' | 'ap') || 'ap';
+      if (tok !== undefined) handleDirectTokenClick(kind, tok);
     });
   });
 
@@ -744,12 +815,15 @@ function bindEvents(root: HTMLElement): void {
     promptField.focus();
     promptForm.addEventListener('submit', (ev) => {
       ev.preventDefault();
+      if (appState.pendingAction) return;
       const val = promptField.value.replace(/[\r\n]/g, '').trim();
       if (!val) {
         showBanner('error', 'Please enter a value (or tap Back to cancel).');
         render();
         return;
       }
+      setPending('submit', val);
+      render();
       void sendToken(val);
     });
   }
@@ -768,11 +842,42 @@ function bindEvents(root: HTMLElement): void {
   }
 }
 
+function fitStandaloneWindow(): void {
+  if (!window.matchMedia('(display-mode: standalone)').matches) return;
+  if (window.innerWidth < 480 || window.screen.availHeight < 600) return;
+  // Don't fight a maximized desktop window
+  if (window.outerWidth >= window.screen.availWidth - 40) return;
+
+  const frame = document.getElementById('layoutFrame');
+  const col = document.getElementById('layoutColumn');
+  const scrollArea = document.getElementById('mainCardScroll');
+  if (!frame || !col) return;
+
+  const frameStyle = window.getComputedStyle(frame);
+  const padY = parseFloat(frameStyle.paddingTop) + parseFloat(frameStyle.paddingBottom);
+  const hiddenOverflow = scrollArea ? Math.max(0, scrollArea.scrollHeight - scrollArea.clientHeight) : 0;
+  const neededViewportH = Math.ceil(col.getBoundingClientRect().height + hiddenOverflow + padY);
+  const chromeH = Math.max(0, window.outerHeight - window.innerHeight);
+
+  const minOuterH = 440;
+  const maxOuterH = Math.floor(window.screen.availHeight * 0.88);
+  const targetOuterH = Math.max(minOuterH, Math.min(maxOuterH, neededViewportH + chromeH));
+
+  if (Math.abs(targetOuterH - window.outerHeight) > 8) {
+    try {
+      window.resizeTo(window.outerWidth, targetOuterH);
+    } catch {
+      // Ignored if browser disallows resize
+    }
+  }
+}
+
 function render(): void {
   const root = document.getElementById('app');
   if (!root) return;
   root.innerHTML = appState.transport ? renderConnectedView() : renderConnectView();
   bindEvents(root);
+  requestAnimationFrame(fitStandaloneWindow);
 }
 
 // PWA install & offline service worker
