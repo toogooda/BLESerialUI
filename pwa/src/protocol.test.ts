@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest';
+import { chunkBytes } from './ble';
+import { ProtocolParser, splitFields, type ProtocolEvent } from './protocol';
+
+describe('splitFields', () => {
+  it('splits pipes and preserves escaped pipes', () => {
+    expect(splitFields('Gate \\| North | back:b | sub:Main')).toEqual([
+      'Gate | North',
+      'back:b',
+      'sub:Main',
+    ]);
+  });
+});
+
+describe('ProtocolParser', () => {
+  it('handles fragmented 20-byte BLE chunks and all v1 widgets', () => {
+    const events: ProtocolEvent[] = [];
+    const parser = new ProtocolParser((ev) => events.push(ev));
+
+    const payload = [
+      '\x05',
+      '@screen Gate Settings | back:b | sub:Layer 2',
+      '@info Status | Closed',
+      '@hint Adjust motor and timer',
+      '@link Web UI | http://192.168.1.42/',
+      '@item 1 | Auto-Close | Timer & night mode | badge:30s',
+      '@item 2 | Factory Reset | style:danger | confirm:Reset all?',
+      '@toggle 3 | Safety Beam | 1 | Active',
+      '@pick 4 | Medium | selected',
+      '@end',
+      '@toast Saved!',
+      '',
+    ].join('\n');
+
+    // Feed in 20-byte JDY-23 style slices
+    for (let i = 0; i < payload.length; i += 20) {
+      parser.feed(payload.slice(i, i + 20));
+    }
+
+    expect(events.some((e) => e.type === 'enq')).toBe(true);
+    const screenEv = events.find((e) => e.type === 'screen');
+    expect(screenEv && screenEv.type === 'screen').toBe(true);
+    if (screenEv && screenEv.type === 'screen') {
+      expect(screenEv.screen.title).toBe('Gate Settings');
+      expect(screenEv.screen.backToken).toBe('b');
+      expect(screenEv.screen.subtitle).toBe('Layer 2');
+      expect(screenEv.screen.elements).toHaveLength(7);
+      expect(screenEv.screen.elements[4]).toMatchObject({
+        kind: 'item',
+        token: '2',
+        style: 'danger',
+        confirm: 'Reset all?',
+      });
+      expect(screenEv.screen.elements[5]).toMatchObject({
+        kind: 'toggle',
+        token: '3',
+        checked: true,
+      });
+      expect(screenEv.screen.elements[6]).toMatchObject({
+        kind: 'pick',
+        token: '4',
+        selected: true,
+      });
+    }
+
+    expect(events.some((e) => e.type === 'toast' && e.message === 'Saved!')).toBe(true);
+  });
+
+  it('parses Wi-Fi screen and prompt screen accurately', () => {
+    const events: ProtocolEvent[] = [];
+    const parser = new ProtocolParser((ev) => events.push(ev));
+
+    parser.feed(
+      '@wifi Wi-Fi Setup | back:b | current:HomeNet\n' +
+        '@ap 1 | HomeNet | rssi:-54 | sec:wpa\n' +
+        '@ap 2 | Guest | rssi:-80 | sec:open\n' +
+        '@end\n' +
+        '@prompt Close Delay | back:\n' +
+        '@input number | value:30 | min:0 | max:300 | step:5 | unit:sec\n' +
+        '@end\n'
+    );
+
+    const screens = events.filter((e) => e.type === 'screen');
+    expect(screens).toHaveLength(2);
+
+    if (screens[0].type === 'screen') {
+      expect(screens[0].screen.kind).toBe('wifi');
+      expect(screens[0].screen.currentSsid).toBe('HomeNet');
+      expect(screens[0].screen.elements[0]).toMatchObject({
+        kind: 'ap',
+        ssid: 'HomeNet',
+        rssi: -54,
+        secured: true,
+      });
+      expect(screens[0].screen.elements[1]).toMatchObject({
+        kind: 'ap',
+        ssid: 'Guest',
+        secured: false,
+      });
+    }
+
+    if (screens[1].type === 'screen') {
+      expect(screens[1].screen.kind).toBe('prompt');
+      expect(screens[1].screen.backToken).toBe('');
+      expect(screens[1].screen.elements[0]).toMatchObject({
+        kind: 'input',
+        inputType: 'number',
+        value: '30',
+        min: 0,
+        max: 300,
+        step: 5,
+        unit: 'sec',
+      });
+    }
+  });
+});
+
+describe('chunkBytes', () => {
+  it('splits payloads into safe 20-byte BLE chunks', () => {
+    const data = new TextEncoder().encode('1234567890123456789012345');
+    const chunks = chunkBytes(data, 20);
+    expect(chunks).toHaveLength(2);
+    expect(chunks[0].length).toBe(20);
+    expect(chunks[1].length).toBe(5);
+  });
+});

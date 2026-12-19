@@ -1,0 +1,58 @@
+# BLESerialUI Wire Protocol (v1)
+
+## 1. Framing & Transport
+- **Encoding:** UTF-8 text, `\n`-delimited lines (`\r` is stripped on both ends).
+- **Supported BLE UART Profiles:**
+  - **ESP32 Nordic UART Service (NUS):** Service `6E400001-B5A3-F393-E0A9-E50E24DCCA9E`, RX `6E400002-...` (Write / WriteWithoutResponse), TX `6E400003-...` (Notify).
+  - **JDY-23 / HM-10 Transparent UART:** Service `0xFFE0`, Characteristic `0xFFE1` (Notify + Write / WriteWithoutResponse).
+- **Packet Chunking:** Outgoing writes/notifications are chunked safely to `MTU - 3` (20-byte fallback for JDY-23 with ~15 ms inter-chunk delay). Receivers buffer chunks until `\n`.
+
+---
+
+## 2. Protocol Handshake (1000 ms Rich vs. Plain-Text Fallback)
+1. **MCU detects client connection / subscribe:** sends a single ASCII `ENQ` byte (`0x05`) and starts a **1000 ms** negotiation window.
+2. **Rich PWA connects:** immediately sends `@UI 1\n` as soon as notifications are enabled (and also responds `@UI 1\n` if it sees `0x05`).
+3. **Timeout:** If no `@UI` line arrives within 1000 ms, MCU sets `richMode = false` and outputs clean plain-text menus compatible with *Serial Bluetooth Terminal*.
+4. **Late Upgrade:** If `@UI <ver>\n` arrives at any point later, MCU switches `richMode = true` and redraws the current screen in rich markup.
+5. **Disconnect:** MCU resets `richMode = false`.
+
+---
+
+## 3. Markup Syntax (Device → Client)
+Lines begin with `@<tag>`. Fields are separated by ` | ` (pipe with optional surrounding spaces). Literal pipes inside text may be escaped as `\|`. Trailing `key:value` pairs act as optional modifiers.
+
+### Screen Containers
+Screens are buffered by the client and replace the active view cleanly upon receiving `@end`.
+
+| Tag | Syntax | Description |
+| :--- | :--- | :--- |
+| `@screen` | `@screen <Title> [\| back:<token>] [\| sub:<subtitle>]` | General menu, status view, or list picker. |
+| `@prompt` | `@prompt <Title> [\| back:<token>]` | Single-value input screen (text, number, password). |
+| `@wifi` | `@wifi <Title> [\| back:<token>] [\| current:<ssid>]` | Dedicated Wi-Fi scan & AP selection screen. |
+| `@end` | `@end` | Commits and renders the buffered screen. |
+
+### Screen Elements (Inside Containers)
+
+| Tag | Syntax | Description |
+| :--- | :--- | :--- |
+| `@info` | `@info <Label> \| <Value>` | Read-only status key/value card. |
+| `@hint` | `@hint <Text>` | Muted descriptive/helper text. |
+| `@link` | `@link <Label> \| <URL>` | Tappable external URL card (opens in new tab). |
+| `@item` | `@item <token> \| <Label> [\| <Subtext>] [\| badge:<text>] [\| style:accent\|danger] [\| confirm:<Msg>]` | Action or submenu card. Sends `<token>\n`. |
+| `@toggle` | `@toggle <token> \| <Label> \| <0\|1> [\| <Subtext>]` | On/off switch card. Sends `<token>\n`. |
+| `@pick` | `@pick <token> \| <Label> [\| selected]` | Single-choice radio row. Sends `<token>\n`. |
+| `@input` | `@input text\|number\|password [\| value:<cur>] [\| min:<n>] [\| max:<n>] [\| step:<n>] [\| unit:<str>] [\| minlen:<n>] [\| maxlen:<n>] [\| placeholder:<str>]` | Validated input field. Submitting sends `<rawValue>\n`. |
+| `@ap` | `@ap <token> \| <SSID> \| rssi:<dBm> \| sec:open\|wpa` | Wi-Fi access point row with signal bars & lock icon. Sends `<token>\n`. |
+
+### Transient Feedback (Sent Anytime Outside `@screen`…`@end`)
+- `@busy <Message>` — Loading spinner overlay (cleared automatically by the next screen or banner).
+- `@toast <Message>` — Success/info toast banner.
+- `@error <Message>` — Error banner.
+
+---
+
+## 4. Client → Device (Key-less Input)
+- **Menu item / Toggle / Pick / AP:** `<token>\n`
+- **Back on `@screen` / `@wifi`:** `<backToken>\n` (default `b\n`)
+- **Prompt submit:** `<rawValue>\n` (single line; `\r`/`\n` stripped)
+- **Prompt cancel/back:** empty line `\n` (or `<backToken>\n` if explicitly specified)

@@ -1,0 +1,135 @@
+#ifndef BLESERIALUI_ESP32_WIFI_UI_H
+#define BLESERIALUI_ESP32_WIFI_UI_H
+
+#if defined(ESP32)
+
+#include <WiFi.h>
+#include "../BLESerialUI.h"
+
+// Drop-in ESP32 Wi-Fi scan, selection, password prompt, and connection helper.
+// Returns true if connected to a new network (and updates ssidBuf / passBuf).
+inline bool runEsp32WifiSetup(BLESerialUI& ui,
+                              char* ssidBuf, size_t ssidBufSize,
+                              char* passBuf, size_t passBufSize,
+                              uint32_t connectTimeoutMs = 15000UL) {
+  if (!ssidBuf || !passBuf || ssidBufSize < 2 || passBufSize < 2) return false;
+
+  char line[BLESERIALUI_LINE_BUF];
+  while (ui.isConnected()) {
+    ui.busy("Searching for Wi-Fi networks...");
+    WiFi.mode(WIFI_STA);
+    int n = WiFi.scanNetworks();
+
+    if (n < 0) n = 0;
+    if (n > 15) n = 15; // Keep screen compact & BLE transfer fast
+
+    bool rescan = false;
+    while (ui.isConnected()) {
+      ui.beginWifi("Wi-Fi Setup", "b", WiFi.isConnected() ? ssidBuf : nullptr);
+      if (n == 0) {
+        ui.hint("No Wi-Fi networks found nearby.");
+      } else {
+        for (int i = 0; i < n; ++i) {
+          ui.wifiAp(i + 1, WiFi.SSID(i).c_str(), WiFi.RSSI(i),
+                    WiFi.encryptionType(i) != WIFI_AUTH_OPEN);
+        }
+      }
+      ui.item("r", "Rescan Networks", "Search again for nearby access points");
+      ui.item("m", "Enter SSID Manually", "Connect to a hidden network");
+      ui.endScreen();
+
+      BLESerialReadResult res = ui.waitLine(line, sizeof(line));
+      if (res == BLESerialReadResult::UpgradedToRich) continue;
+      if (res != BLESerialReadResult::Ok) {
+        WiFi.scanDelete();
+        return false;
+      }
+
+      if (strcmp(line, "b") == 0 || strcmp(line, "B") == 0) {
+        WiFi.scanDelete();
+        return false;
+      }
+      if (strcmp(line, "r") == 0 || strcmp(line, "R") == 0) {
+        WiFi.scanDelete();
+        rescan = true;
+        break;
+      }
+
+      char targetSsid[33] = {0};
+      bool needsPass = true;
+
+      if (strcmp(line, "m") == 0 || strcmp(line, "M") == 0) {
+        WiFi.scanDelete();
+        if (!ui.promptText("Wi-Fi Network Name", "Enter the hidden network SSID", targetSsid, sizeof(targetSsid), 1)) {
+          rescan = true;
+          break;
+        }
+      } else {
+        int picked = atoi(line);
+        if (picked < 1 || picked > n) {
+          ui.error("Invalid network selection");
+          continue;
+        }
+        strncpy(targetSsid, WiFi.SSID(picked - 1).c_str(), sizeof(targetSsid) - 1);
+        needsPass = (WiFi.encryptionType(picked - 1) != WIFI_AUTH_OPEN);
+        WiFi.scanDelete();
+      }
+
+      char targetPass[65] = {0};
+      if (needsPass) {
+        char hintMsg[64];
+        snprintf(hintMsg, sizeof(hintMsg), "Enter password for %s", targetSsid);
+        if (!ui.promptPassword("Wi-Fi Password", hintMsg, targetPass, sizeof(targetPass), 0, 63)) {
+          rescan = true;
+          break;
+        }
+      }
+
+      char busyMsg[64];
+      snprintf(busyMsg, sizeof(busyMsg), "Connecting to %s...", targetSsid);
+      ui.busy(busyMsg);
+
+      WiFi.disconnect(false, false);
+      delay(150);
+      WiFi.begin(targetSsid, targetPass);
+
+      unsigned long start = millis();
+      while (WiFi.status() != WL_CONNECTED && (millis() - start < connectTimeoutMs)) {
+        ui.transport().poll();
+        delay(200);
+      }
+
+      if (WiFi.status() == WL_CONNECTED) {
+        strncpy(ssidBuf, targetSsid, ssidBufSize - 1);
+        ssidBuf[ssidBufSize - 1] = '\0';
+        strncpy(passBuf, targetPass, passBufSize - 1);
+        passBuf[passBufSize - 1] = '\0';
+        ui.notifySettingChanged();
+
+        String ipStr = WiFi.localIP().toString();
+        String urlStr = String("http://") + ipStr + "/";
+
+        ui.beginScreen("Wi-Fi Connected");
+        ui.info("SSID", ssidBuf);
+        ui.info("IP Address", ipStr.c_str());
+        ui.link("Open Web Interface", urlStr.c_str());
+        ui.item("1", "Done", "Return to menu", nullptr, "accent");
+        ui.endScreen();
+
+        ui.waitLine(line, sizeof(line));
+        return true;
+      } else {
+        ui.error("Wi-Fi connection failed. Check password and try again.");
+        rescan = true;
+        break;
+      }
+    }
+
+    if (!rescan) break;
+  }
+
+  return false;
+}
+
+#endif // defined(ESP32)
+#endif // BLESERIALUI_ESP32_WIFI_UI_H
