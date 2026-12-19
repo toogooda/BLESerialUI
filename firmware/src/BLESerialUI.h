@@ -22,6 +22,14 @@
   #endif
 #endif
 
+#ifndef BLESERIALUI_TX_BUF
+  #if defined(ESP32)
+    #define BLESERIALUI_TX_BUF 180
+  #else
+    #define BLESERIALUI_TX_BUF 40
+  #endif
+#endif
+
 class BLESerialUI;
 class BLESerialMenu;
 
@@ -197,8 +205,11 @@ public:
   BLESerialReadResult waitLine(char* buf, size_t bufSize, uint32_t timeoutMs = 0);
 
 private:
-  void sendEscaped(const char* s);
-  void sendLine(const char* s);
+  void txChar(char c);
+  void txStr(const char* s);
+  void txEscaped(const char* s);
+  void txLine(const char* s);
+  void txFlush();
   bool isHandshakeCommand(const char* line);
   void trimLine(char* s);
 
@@ -208,6 +219,8 @@ private:
   uint8_t _depth = 0;
   const char* _pendingBackToken = nullptr;
   BLESerialSettingChangedFn _onSettingChanged = nullptr;
+  uint8_t _txBuf[BLESERIALUI_TX_BUF];
+  uint16_t _txLen = 0;
 };
 
 #endif // BLESERIALUI_H

@@ -7,6 +7,7 @@
 #include "../BLESerialUI.h"
 
 // Drop-in ESP32 Wi-Fi scan, selection, password prompt, and connection helper.
+// Deduplicates mesh SSIDs (keeping strongest RSSI per SSID) and sorts strongest-first.
 // Returns true if connected to a new network (and updates ssidBuf / passBuf).
 inline bool runEsp32WifiSetup(BLESerialUI& ui,
                               char* ssidBuf, size_t ssidBufSize,
@@ -14,14 +15,62 @@ inline bool runEsp32WifiSetup(BLESerialUI& ui,
                               uint32_t connectTimeoutMs = 15000UL) {
   if (!ssidBuf || !passBuf || ssidBufSize < 2 || passBufSize < 2) return false;
 
+  struct UniqueAp {
+    char ssid[33];
+    int rssi;
+    bool secured;
+  };
+
   char line[BLESERIALUI_LINE_BUF];
   while (ui.isConnected()) {
     ui.busy("Searching for Wi-Fi networks...");
     WiFi.mode(WIFI_STA);
-    int n = WiFi.scanNetworks();
+    int rawCount = WiFi.scanNetworks();
 
-    if (n < 0) n = 0;
-    if (n > 15) n = 15; // Keep screen compact & BLE transfer fast
+    UniqueAp aps[15];
+    int n = 0;
+
+    if (rawCount > 0) {
+      for (int i = 0; i < rawCount; ++i) {
+        String s = WiFi.SSID(i);
+        if (s.length() == 0) continue; // Skip hidden/empty SSIDs from scan list
+        int rssi = WiFi.RSSI(i);
+        bool secured = (WiFi.encryptionType(i) != WIFI_AUTH_OPEN);
+
+        int existing = -1;
+        for (int j = 0; j < n; ++j) {
+          if (strcmp(aps[j].ssid, s.c_str()) == 0) {
+            existing = j;
+            break;
+          }
+        }
+
+        if (existing >= 0) {
+          if (rssi > aps[existing].rssi) {
+            aps[existing].rssi = rssi;
+            aps[existing].secured = secured;
+          }
+        } else if (n < 15) {
+          strncpy(aps[n].ssid, s.c_str(), sizeof(aps[n].ssid) - 1);
+          aps[n].ssid[sizeof(aps[n].ssid) - 1] = '\0';
+          aps[n].rssi = rssi;
+          aps[n].secured = secured;
+          n++;
+        }
+      }
+      WiFi.scanDelete();
+
+      // Sort strongest RSSI first
+      for (int i = 0; i < n - 1; ++i) {
+        for (int j = i + 1; j < n; ++j) {
+          if (aps[j].rssi > aps[i].rssi) {
+            UniqueAp tmp = aps[i];
+            aps[i] = aps[j];
+            aps[j] = tmp;
+          }
+        }
+      }
+    }
 
     bool rescan = false;
     while (ui.isConnected()) {
@@ -30,8 +79,7 @@ inline bool runEsp32WifiSetup(BLESerialUI& ui,
         ui.hint("No Wi-Fi networks found nearby.");
       } else {
         for (int i = 0; i < n; ++i) {
-          ui.wifiAp(i + 1, WiFi.SSID(i).c_str(), WiFi.RSSI(i),
-                    WiFi.encryptionType(i) != WIFI_AUTH_OPEN);
+          ui.wifiAp(i + 1, aps[i].ssid, aps[i].rssi, aps[i].secured);
         }
       }
       ui.item("r", "Rescan Networks", "Search again for nearby access points");
@@ -41,16 +89,13 @@ inline bool runEsp32WifiSetup(BLESerialUI& ui,
       BLESerialReadResult res = ui.waitLine(line, sizeof(line));
       if (res == BLESerialReadResult::UpgradedToRich) continue;
       if (res != BLESerialReadResult::Ok) {
-        WiFi.scanDelete();
         return false;
       }
 
       if (strcmp(line, "b") == 0 || strcmp(line, "B") == 0) {
-        WiFi.scanDelete();
         return false;
       }
       if (strcmp(line, "r") == 0 || strcmp(line, "R") == 0) {
-        WiFi.scanDelete();
         rescan = true;
         break;
       }
@@ -59,7 +104,6 @@ inline bool runEsp32WifiSetup(BLESerialUI& ui,
       bool needsPass = true;
 
       if (strcmp(line, "m") == 0 || strcmp(line, "M") == 0) {
-        WiFi.scanDelete();
         if (!ui.promptText("Wi-Fi Network Name", "Enter the hidden network SSID", targetSsid, sizeof(targetSsid), 1)) {
           rescan = true;
           break;
@@ -70,9 +114,8 @@ inline bool runEsp32WifiSetup(BLESerialUI& ui,
           ui.error("Invalid network selection");
           continue;
         }
-        strncpy(targetSsid, WiFi.SSID(picked - 1).c_str(), sizeof(targetSsid) - 1);
-        needsPass = (WiFi.encryptionType(picked - 1) != WIFI_AUTH_OPEN);
-        WiFi.scanDelete();
+        strncpy(targetSsid, aps[picked - 1].ssid, sizeof(targetSsid) - 1);
+        needsPass = aps[picked - 1].secured;
       }
 
       char targetPass[65] = {0};

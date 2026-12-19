@@ -283,24 +283,46 @@ void BLESerialMenu::executeEntry(uint8_t index) {
 BLESerialUI::BLESerialUI(IBLESerialTransport& transport, uint32_t inputTimeoutMs)
   : _transport(transport), _inputTimeoutMs(inputTimeoutMs) {}
 
-void BLESerialUI::sendEscaped(const char* s) {
+void BLESerialUI::txFlush() {
+  if (_txLen > 0) {
+    _transport.writeBytes(_txBuf, _txLen);
+    _txLen = 0;
+  }
+}
+
+void BLESerialUI::txChar(char c) {
+  if (_txLen >= BLESERIALUI_TX_BUF) {
+    txFlush();
+  }
+  _txBuf[_txLen++] = static_cast<uint8_t>(c);
+}
+
+void BLESerialUI::txStr(const char* s) {
+  if (!s) return;
+  while (*s) {
+    txChar(*s++);
+  }
+}
+
+void BLESerialUI::txEscaped(const char* s) {
   if (!s) return;
   const char* p = s;
   while (*p) {
     if (*p == '|') {
-      _transport.writeStr("\\|");
+      txChar('\\');
+      txChar('|');
     } else if (*p == '\r' || *p == '\n') {
-      _transport.writeChar(' ');
+      txChar(' ');
     } else {
-      _transport.writeChar(*p);
+      txChar(*p);
     }
     ++p;
   }
 }
 
-void BLESerialUI::sendLine(const char* s) {
-  if (s && *s) _transport.writeStr(s);
-  _transport.writeChar('\n');
+void BLESerialUI::txLine(const char* s) {
+  if (s && *s) txStr(s);
+  txChar('\n');
 }
 
 void BLESerialUI::trimLine(char* s) {
@@ -329,6 +351,7 @@ bool BLESerialUI::isHandshakeCommand(const char* line) {
 
 bool BLESerialUI::negotiate(uint16_t timeoutMs) {
   _richMode = false;
+  _txLen = 0;
   if (!_transport.isConnected()) return false;
 
   // Send silent ASCII ENQ (0x05) — ignored by plain terminals, triggers instant "@UI 1\n" from PWA.
@@ -379,8 +402,10 @@ bool BLESerialUI::negotiate(uint16_t timeoutMs) {
 void BLESerialUI::run(BLESerialMenuFn rootMenu, uint16_t handshakeTimeoutMs) {
   if (!rootMenu || !_transport.isConnected()) return;
   _depth = 0;
+  _txLen = 0;
   negotiate(handshakeTimeoutMs);
   rootMenu(*this);
+  txFlush();
   if (!_transport.isConnected()) {
     _richMode = false;
   }
@@ -433,23 +458,23 @@ void BLESerialUI::menu(const char* title, BLESerialMenuBuilder builder, const ch
 void BLESerialUI::beginScreen(const char* title, const char* backToken, const char* subtitle) {
   _pendingBackToken = backToken;
   if (_richMode) {
-    _transport.writeStr("@screen ");
-    sendEscaped(title ? title : "Menu");
+    txStr("@screen ");
+    txEscaped(title ? title : "Menu");
     if (backToken && *backToken) {
-      _transport.writeStr(" | back:");
-      sendEscaped(backToken);
+      txStr(" | back:");
+      txEscaped(backToken);
     }
     if (subtitle && *subtitle) {
-      _transport.writeStr(" | sub:");
-      sendEscaped(subtitle);
+      txStr(" | sub:");
+      txEscaped(subtitle);
     }
-    _transport.writeChar('\n');
+    txChar('\n');
   } else {
-    _transport.writeStr("\n=== ");
-    _transport.writeStr(title ? title : "Menu");
-    _transport.writeStr(" ===\n");
+    txStr("\n=== ");
+    txStr(title ? title : "Menu");
+    txStr(" ===\n");
     if (subtitle && *subtitle) {
-      sendLine(subtitle);
+      txLine(subtitle);
     }
   }
 }
@@ -457,87 +482,87 @@ void BLESerialUI::beginScreen(const char* title, const char* backToken, const ch
 void BLESerialUI::beginPrompt(const char* title, const char* backToken) {
   _pendingBackToken = backToken;
   if (_richMode) {
-    _transport.writeStr("@prompt ");
-    sendEscaped(title ? title : "Input");
+    txStr("@prompt ");
+    txEscaped(title ? title : "Input");
     if (backToken) {
-      _transport.writeStr(" | back:");
-      sendEscaped(backToken);
+      txStr(" | back:");
+      txEscaped(backToken);
     }
-    _transport.writeChar('\n');
+    txChar('\n');
   } else {
-    _transport.writeStr("\n--- ");
-    _transport.writeStr(title ? title : "Input");
-    _transport.writeStr(" ---\n");
+    txStr("\n--- ");
+    txStr(title ? title : "Input");
+    txStr(" ---\n");
   }
 }
 
 void BLESerialUI::beginWifi(const char* title, const char* backToken, const char* currentSsid) {
   _pendingBackToken = backToken;
   if (_richMode) {
-    _transport.writeStr("@wifi ");
-    sendEscaped(title ? title : "Wi-Fi Setup");
+    txStr("@wifi ");
+    txEscaped(title ? title : "Wi-Fi Setup");
     if (backToken && *backToken) {
-      _transport.writeStr(" | back:");
-      sendEscaped(backToken);
+      txStr(" | back:");
+      txEscaped(backToken);
     }
     if (currentSsid && *currentSsid) {
-      _transport.writeStr(" | current:");
-      sendEscaped(currentSsid);
+      txStr(" | current:");
+      txEscaped(currentSsid);
     }
-    _transport.writeChar('\n');
+    txChar('\n');
   } else {
-    _transport.writeStr("\n=== ");
-    _transport.writeStr(title ? title : "Wi-Fi Setup");
+    txStr("\n=== ");
+    txStr(title ? title : "Wi-Fi Setup");
     if (currentSsid && *currentSsid) {
-      _transport.writeStr(" (");
-      _transport.writeStr(currentSsid);
-      _transport.writeChar(')');
+      txStr(" (");
+      txStr(currentSsid);
+      txChar(')');
     }
-    _transport.writeStr(" ===\n");
+    txStr(" ===\n");
   }
 }
 
 void BLESerialUI::info(const char* label, const char* value) {
   if (_richMode) {
-    _transport.writeStr("@info ");
-    sendEscaped(label ? label : "");
-    _transport.writeStr(" | ");
-    sendEscaped(value ? value : "");
-    _transport.writeChar('\n');
+    txStr("@info ");
+    txEscaped(label ? label : "");
+    txStr(" | ");
+    txEscaped(value ? value : "");
+    txChar('\n');
   } else {
     if (label && *label) {
-      _transport.writeStr(label);
-      _transport.writeStr(": ");
+      txStr(label);
+      txStr(": ");
     }
-    sendLine(value ? value : "");
+    txLine(value ? value : "");
   }
 }
 
 void BLESerialUI::hint(const char* text) {
   if (!text || !*text) return;
   if (_richMode) {
-    _transport.writeStr("@hint ");
-    sendEscaped(text);
-    _transport.writeChar('\n');
+    txStr("@hint ");
+    txEscaped(text);
+    txChar('\n');
   } else {
-    sendLine(text);
+    txLine(text);
   }
 }
 
 void BLESerialUI::link(const char* label, const char* url) {
   if (!url || !*url) return;
   if (_richMode) {
-    _transport.writeStr("@link ");
-    sendEscaped(label ? label : url);
-    _transport.writeStr(" | ");
-    sendEscaped(url);
-    _transport.writeChar('\n');
+    txStr("@link ");
+    txEscaped(label ? label : url);
+    txStr(" | ");
+    txEscaped(url);
+    txChar('\n');
   } else {
     if (label && *label) {
-      _transport.writeStr(label);
-      _transport.writeStr(": ");
+      txStr(label);
+      txStr(": ");
     }
-    sendLine(url);
+    txLine(url);
   }
 }
 
@@ -545,135 +570,135 @@ void BLESerialUI::item(const char* token, const char* label,
                        const char* subtext, const char* badge,
                        const char* style, const char* confirmMsg) {
   if (_richMode) {
-    _transport.writeStr("@item ");
-    sendEscaped(token ? token : "");
-    _transport.writeStr(" | ");
-    sendEscaped(label ? label : "");
+    txStr("@item ");
+    txEscaped(token ? token : "");
+    txStr(" | ");
+    txEscaped(label ? label : "");
     if (subtext && *subtext) {
-      _transport.writeStr(" | ");
-      sendEscaped(subtext);
+      txStr(" | ");
+      txEscaped(subtext);
     }
     if (badge && *badge) {
-      _transport.writeStr(" | badge:");
-      sendEscaped(badge);
+      txStr(" | badge:");
+      txEscaped(badge);
     }
     if (style && *style) {
-      _transport.writeStr(" | style:");
-      sendEscaped(style);
+      txStr(" | style:");
+      txEscaped(style);
     }
     if (confirmMsg && *confirmMsg) {
-      _transport.writeStr(" | confirm:");
-      sendEscaped(confirmMsg);
+      txStr(" | confirm:");
+      txEscaped(confirmMsg);
     }
-    _transport.writeChar('\n');
+    txChar('\n');
   } else {
-    _transport.writeChar('[');
-    _transport.writeStr(token ? token : "");
-    _transport.writeStr("] ");
-    _transport.writeStr(label ? label : "");
+    txChar('[');
+    txStr(token ? token : "");
+    txStr("] ");
+    txStr(label ? label : "");
     if (badge && *badge) {
-      _transport.writeStr(" (");
-      _transport.writeStr(badge);
-      _transport.writeChar(')');
+      txStr(" (");
+      txStr(badge);
+      txChar(')');
     } else if (subtext && *subtext) {
-      _transport.writeStr(" - ");
-      _transport.writeStr(subtext);
+      txStr(" - ");
+      txStr(subtext);
     }
-    _transport.writeChar('\n');
+    txChar('\n');
   }
 }
 
 void BLESerialUI::toggleItem(const char* token, const char* label, bool value, const char* subtext) {
   if (_richMode) {
-    _transport.writeStr("@toggle ");
-    sendEscaped(token ? token : "");
-    _transport.writeStr(" | ");
-    sendEscaped(label ? label : "");
-    _transport.writeStr(value ? " | 1" : " | 0");
+    txStr("@toggle ");
+    txEscaped(token ? token : "");
+    txStr(" | ");
+    txEscaped(label ? label : "");
+    txStr(value ? " | 1" : " | 0");
     if (subtext && *subtext) {
-      _transport.writeStr(" | ");
-      sendEscaped(subtext);
+      txStr(" | ");
+      txEscaped(subtext);
     }
-    _transport.writeChar('\n');
+    txChar('\n');
   } else {
-    _transport.writeChar('[');
-    _transport.writeStr(token ? token : "");
-    _transport.writeStr("] ");
-    _transport.writeStr(label ? label : "");
-    _transport.writeStr(value ? " [ON]\n" : " [OFF]\n");
+    txChar('[');
+    txStr(token ? token : "");
+    txStr("] ");
+    txStr(label ? label : "");
+    txStr(value ? " [ON]\n" : " [OFF]\n");
   }
 }
 
 void BLESerialUI::pickItem(const char* token, const char* label, bool selected) {
   if (_richMode) {
-    _transport.writeStr("@pick ");
-    sendEscaped(token ? token : "");
-    _transport.writeStr(" | ");
-    sendEscaped(label ? label : "");
-    if (selected) _transport.writeStr(" | selected");
-    _transport.writeChar('\n');
+    txStr("@pick ");
+    txEscaped(token ? token : "");
+    txStr(" | ");
+    txEscaped(label ? label : "");
+    if (selected) txStr(" | selected");
+    txChar('\n');
   } else {
-    _transport.writeChar('[');
-    _transport.writeStr(token ? token : "");
-    _transport.writeStr("] ");
-    _transport.writeStr(label ? label : "");
-    _transport.writeStr(selected ? " *\n" : "\n");
+    txChar('[');
+    txStr(token ? token : "");
+    txStr("] ");
+    txStr(label ? label : "");
+    txStr(selected ? " *\n" : "\n");
   }
 }
 
 void BLESerialUI::inputText(const char* currentVal, uint8_t minLen, uint8_t maxLen, const char* placeholder) {
   if (_richMode) {
-    _transport.writeStr("@input text");
+    txStr("@input text");
     if (currentVal && *currentVal) {
-      _transport.writeStr(" | value:");
-      sendEscaped(currentVal);
+      txStr(" | value:");
+      txEscaped(currentVal);
     }
     if (minLen > 0) {
       char buf[16];
       snprintf(buf, sizeof(buf), " | minlen:%u", minLen);
-      _transport.writeStr(buf);
+      txStr(buf);
     }
     if (maxLen > 0) {
       char buf[16];
       snprintf(buf, sizeof(buf), " | maxlen:%u", maxLen);
-      _transport.writeStr(buf);
+      txStr(buf);
     }
     if (placeholder && *placeholder) {
-      _transport.writeStr(" | placeholder:");
-      sendEscaped(placeholder);
+      txStr(" | placeholder:");
+      txEscaped(placeholder);
     }
-    _transport.writeChar('\n');
+    txChar('\n');
   } else {
-    _transport.writeStr("Enter text");
+    txStr("Enter text");
     if (currentVal && *currentVal) {
-      _transport.writeStr(" [");
-      _transport.writeStr(currentVal);
-      _transport.writeChar(']');
+      txStr(" [");
+      txStr(currentVal);
+      txChar(']');
     }
-    _transport.writeStr(" (blank=cancel):\n> ");
+    txStr(" (blank=cancel):\n> ");
   }
 }
 
 void BLESerialUI::inputPassword(uint8_t minLen, uint8_t maxLen, const char* placeholder) {
   if (_richMode) {
-    _transport.writeStr("@input password");
+    txStr("@input password");
     if (minLen > 0) {
       char buf[16];
       snprintf(buf, sizeof(buf), " | minlen:%u", minLen);
-      _transport.writeStr(buf);
+      txStr(buf);
     }
     if (maxLen > 0) {
       char buf[16];
       snprintf(buf, sizeof(buf), " | maxlen:%u", maxLen);
-      _transport.writeStr(buf);
+      txStr(buf);
     }
     if (placeholder && *placeholder) {
-      _transport.writeStr(" | placeholder:");
-      sendEscaped(placeholder);
+      txStr(" | placeholder:");
+      txEscaped(placeholder);
     }
-    _transport.writeChar('\n');
+    txChar('\n');
   } else {
-    _transport.writeStr("Enter password (blank=cancel):\n> ");
+    txStr("Enter password (blank=cancel):\n> ");
   }
 }
 
@@ -682,20 +707,20 @@ void BLESerialUI::inputNumber(int currentVal, int minVal, int maxVal, int step, 
   if (_richMode) {
     snprintf(buf, sizeof(buf), "@input number | value:%d | min:%d | max:%d | step:%d",
              currentVal, minVal, maxVal, step > 0 ? step : 1);
-    _transport.writeStr(buf);
+    txStr(buf);
     if (unit && *unit) {
-      _transport.writeStr(" | unit:");
-      sendEscaped(unit);
+      txStr(" | unit:");
+      txEscaped(unit);
     }
-    _transport.writeChar('\n');
+    txChar('\n');
   } else {
     snprintf(buf, sizeof(buf), "Enter number (%d..%d) [%d]", minVal, maxVal, currentVal);
-    _transport.writeStr(buf);
+    txStr(buf);
     if (unit && *unit) {
-      _transport.writeChar(' ');
-      _transport.writeStr(unit);
+      txChar(' ');
+      txStr(unit);
     }
-    _transport.writeStr(" (blank=cancel):\n> ");
+    txStr(" (blank=cancel):\n> ");
   }
 }
 
@@ -707,32 +732,32 @@ void BLESerialUI::inputFloat(float currentVal, float minVal, float maxVal, float
   dtostrf(step > 0.0f ? step : 0.1f, 0, decimals, stepS);
 
   if (_richMode) {
-    _transport.writeStr("@input number | value:");
-    _transport.writeStr(curS);
-    _transport.writeStr(" | min:");
-    _transport.writeStr(minS);
-    _transport.writeStr(" | max:");
-    _transport.writeStr(maxS);
-    _transport.writeStr(" | step:");
-    _transport.writeStr(stepS);
+    txStr("@input number | value:");
+    txStr(curS);
+    txStr(" | min:");
+    txStr(minS);
+    txStr(" | max:");
+    txStr(maxS);
+    txStr(" | step:");
+    txStr(stepS);
     if (unit && *unit) {
-      _transport.writeStr(" | unit:");
-      sendEscaped(unit);
+      txStr(" | unit:");
+      txEscaped(unit);
     }
-    _transport.writeChar('\n');
+    txChar('\n');
   } else {
-    _transport.writeStr("Enter value (");
-    _transport.writeStr(minS);
-    _transport.writeStr("..");
-    _transport.writeStr(maxS);
-    _transport.writeStr(") [");
-    _transport.writeStr(curS);
-    _transport.writeStr("]");
+    txStr("Enter value (");
+    txStr(minS);
+    txStr("..");
+    txStr(maxS);
+    txStr(") [");
+    txStr(curS);
+    txStr("]");
     if (unit && *unit) {
-      _transport.writeChar(' ');
-      _transport.writeStr(unit);
+      txChar(' ');
+      txStr(unit);
     }
-    _transport.writeStr(" (blank=cancel):\n> ");
+    txStr(" (blank=cancel):\n> ");
   }
 }
 
@@ -740,65 +765,69 @@ void BLESerialUI::wifiAp(int index, const char* ssid, int rssi, bool secured) {
   char buf[32];
   if (_richMode) {
     snprintf(buf, sizeof(buf), "@ap %d | ", index);
-    _transport.writeStr(buf);
-    sendEscaped(ssid ? ssid : "");
+    txStr(buf);
+    txEscaped(ssid ? ssid : "");
     snprintf(buf, sizeof(buf), " | rssi:%d | sec:%s\n", rssi, secured ? "wpa" : "open");
-    _transport.writeStr(buf);
+    txStr(buf);
   } else {
     snprintf(buf, sizeof(buf), "[%d] ", index);
-    _transport.writeStr(buf);
-    _transport.writeStr(ssid ? ssid : "");
+    txStr(buf);
+    txStr(ssid ? ssid : "");
     snprintf(buf, sizeof(buf), " (%d dBm%s)\n", rssi, secured ? ", WPA" : ", Open");
-    _transport.writeStr(buf);
+    txStr(buf);
   }
 }
 
 void BLESerialUI::endScreen() {
   if (_richMode) {
-    sendLine("@end");
+    txLine("@end");
   } else {
     if (_pendingBackToken && *_pendingBackToken) {
-      _transport.writeChar('[');
-      _transport.writeStr(_pendingBackToken);
-      _transport.writeStr("] Back\n");
+      txChar('[');
+      txStr(_pendingBackToken);
+      txStr("] Back\n");
     }
-    _transport.writeStr("> ");
+    txStr("> ");
   }
   _pendingBackToken = nullptr;
+  txFlush();
 }
 
 void BLESerialUI::busy(const char* message) {
   if (_richMode) {
-    _transport.writeStr("@busy ");
-    sendEscaped(message ? message : "Please wait...");
-    _transport.writeChar('\n');
+    txStr("@busy ");
+    txEscaped(message ? message : "Please wait...");
+    txChar('\n');
   } else {
-    sendLine(message ? message : "Please wait...");
+    txLine(message ? message : "Please wait...");
   }
+  txFlush();
 }
 
 void BLESerialUI::toast(const char* message) {
   if (!message || !*message) return;
   if (_richMode) {
-    _transport.writeStr("@toast ");
-    sendEscaped(message);
-    _transport.writeChar('\n');
+    txStr("@toast ");
+    txEscaped(message);
+    txChar('\n');
   } else {
-    _transport.writeStr("* ");
-    sendLine(message);
+    txStr("* ");
+    txLine(message);
   }
+  txFlush();
 }
 
 void BLESerialUI::error(const char* message) {
   if (!message || !*message) return;
   if (_richMode) {
-    _transport.writeStr("@error ");
-    sendEscaped(message);
-    _transport.writeChar('\n');
+    txStr("@error ");
+    txEscaped(message);
+    txChar('\n');
   } else {
-    _transport.writeStr("! ");
-    sendLine(message);
+    txStr("! ");
+    txLine(message);
   }
+  txFlush();
 }
 
 // ============================================================================
