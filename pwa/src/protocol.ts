@@ -1,5 +1,10 @@
 export type ScreenKind = 'screen' | 'prompt' | 'wifi';
 
+export interface SectionElement {
+  kind: 'section';
+  heading: string;
+}
+
 export interface InfoElement {
   kind: 'info';
   label: string;
@@ -44,10 +49,13 @@ export interface PickElement {
 
 export interface InputElement {
   kind: 'input';
-  inputType: 'text' | 'number' | 'password';
+  inputType: 'text' | 'number' | 'password' | 'pin' | 'date' | 'time' | 'days';
   value?: string;
+  len?: number;
   min?: number;
   max?: number;
+  minDate?: string;
+  maxDate?: string;
   step?: number;
   unit?: string;
   minlen?: number;
@@ -64,6 +72,7 @@ export interface ApElement {
 }
 
 export type ScreenElement =
+  | SectionElement
   | InfoElement
   | HintElement
   | LinkElement
@@ -235,6 +244,12 @@ export class ProtocolParser {
         this.onEvent({ type: 'error', message: rest });
         break;
 
+      case '@section': {
+        if (!this.draft || !rest) break;
+        this.draft.elements.push({ kind: 'section', heading: splitFields(rest).join(' | ') });
+        break;
+      }
+
       case '@info': {
         if (!this.draft) break;
         const parts = splitFields(rest);
@@ -314,14 +329,20 @@ export class ProtocolParser {
         if (!this.draft) break;
         const parts = splitFields(rest);
         const rawType = (parts[0] || 'text').toLowerCase();
-        const inputType = rawType === 'number' || rawType === 'password' ? rawType : 'text';
+        const validTypes = ['text', 'number', 'password', 'pin', 'date', 'time', 'days'] as const;
+        const inputType = (validTypes as readonly string[]).includes(rawType)
+          ? (rawType as InputElement['inputType'])
+          : 'text';
         const { mods } = parseModifiers(parts, 1);
         this.draft.elements.push({
           kind: 'input',
           inputType,
           value: mods.value,
-          min: toOptionalNum(mods.min),
-          max: toOptionalNum(mods.max),
+          len: toOptionalNum(mods.len),
+          min: inputType === 'date' ? undefined : toOptionalNum(mods.min),
+          max: inputType === 'date' ? undefined : toOptionalNum(mods.max),
+          minDate: inputType === 'date' ? mods.min : undefined,
+          maxDate: inputType === 'date' ? mods.max : undefined,
           step: toOptionalNum(mods.step),
           unit: mods.unit,
           minlen: toOptionalNum(mods.minlen),

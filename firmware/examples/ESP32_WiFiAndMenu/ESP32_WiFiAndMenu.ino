@@ -1,4 +1,4 @@
-// ESP32_WiFiAndMenu — 3-Layer Menu + Built-in BLE NUS + Wi-Fi Setup for ESP32
+// ESP32_WiFiAndMenu — 3-Layer Menu + Built-in BLE NUS + Wi-Fi Setup + Schedule & PIN for ESP32
 // Works with the BLESerialUI PWA AND falls back cleanly to plain text in Serial Bluetooth Terminal.
 
 #include <Arduino.h>
@@ -11,17 +11,21 @@ Esp32BleTransport bleTransport("Gate-ESP32");
 BLESerialUI ui(bleTransport);
 
 // --- Device Settings ---
-char wifiSsid[33] = "";
-char wifiPass[65] = "";
-bool autoCloseOn  = true;
-int  closeDelay   = 30;
-int  nightMode    = 1;
-int  forceLimit   = 1;
-int  softStopCm   = 25;
-bool safetyBeam   = true;
-char adminPin[9]  = "4829";
+char wifiSsid[33]     = "";
+char wifiPass[65]     = "";
+bool autoCloseOn      = true;
+int  closeDelay       = 30;
+int  nightMode        = 1;
+int  forceLimit       = 1;
+int  softStopCm       = 25;
+bool safetyBeam       = true;
+char adminPin[5]      = "4829";
+uint8_t schedDays     = BLESERIALUI_WEEKDAYS;
+char schedOpenTime[6] = "07:00";
+char schedCloseTime[6]= "22:00";
+char holidayDate[11]  = "2026-12-25";
 
-const char* const NIGHT_MODES[]  = { "Off", "Dusk to Dawn", "Scheduled (22:00-06:00)" };
+const char* const NIGHT_MODES[]  = { "Off", "Dusk to Dawn", "Scheduled" };
 const char* const FORCE_LEVELS[] = { "Low (Light gate)", "Medium (Standard)", "High (Heavy gate)" };
 
 void saveSettings() {
@@ -39,13 +43,17 @@ void triggerGate(BLESerialUI& uiRef) {
 }
 
 void factoryReset(BLESerialUI& uiRef) {
+  if (!uiRef.requirePin("Confirm Admin PIN", adminPin, 3, "Enter 4-digit PIN (default 4829) to reset")) {
+    return;
+  }
   autoCloseOn = true;
   closeDelay  = 30;
   nightMode   = 1;
   forceLimit  = 1;
   softStopCm  = 25;
   safetyBeam  = true;
-  strcpy(adminPin, "1234");
+  schedDays   = BLESERIALUI_WEEKDAYS;
+  strcpy(adminPin, "4829");
   saveSettings();
   uiRef.toast("Factory defaults restored");
 }
@@ -66,30 +74,49 @@ void menuMotor(BLESerialUI& uiRef) {
   });
 }
 
+void menuSchedule(BLESerialUI& uiRef) {
+  uiRef.menu("Schedule", [](BLESerialMenu& m) {
+    m.section("Weekly Schedule");
+    m.days("Active Days",  schedDays,      "Days the schedule runs");
+    m.time("Open Time",    schedOpenTime,  sizeof(schedOpenTime),  "Gate stays open from");
+    m.time("Close Time",   schedCloseTime, sizeof(schedCloseTime), "Gate locks closed at");
+    m.section("Exceptions");
+    m.date("Holiday Date", holidayDate,    sizeof(holidayDate),    "Next holiday override");
+  });
+}
+
 // --- Layer 2 Menu ---
 void menuGateSettings(BLESerialUI& uiRef) {
   uiRef.menu("Gate Settings", [](BLESerialMenu& m) {
-    m.sub     ("Auto-Close",     menuAutoClose, autoCloseOn ? "On" : "Off", "Timer & night mode");
-    m.sub     ("Motor Settings", menuMotor,     FORCE_LEVELS[forceLimit],   "Force & soft-stop");
-    m.password("Admin PIN",      adminPin, sizeof(adminPin), 4, 8,          "4-8 digit keypad PIN");
-    m.toggle  ("Safety Beam",    safetyBeam,    "Stop gate if obstructed");
+    static char daysBadge[28];
+    BLESerialUI::formatDaysBadge(schedDays, daysBadge, sizeof(daysBadge));
+
+    m.section("Operation");
+    m.sub   ("Auto-Close",     menuAutoClose, autoCloseOn ? "On" : "Off", "Timer & night mode");
+    m.sub   ("Schedule",       menuSchedule,  daysBadge,                  "Days, open/close time & holiday");
+    m.sub   ("Motor Settings", menuMotor,     FORCE_LEVELS[forceLimit],   "Force & soft-stop");
+    m.section("Security & Safety");
+    m.pin   ("Admin PIN",      adminPin, sizeof(adminPin), 4,             "4-digit keypad & reset PIN");
+    m.toggle("Safety Beam",    safetyBeam,    "Stop gate if obstructed");
   });
 }
 
 // --- Layer 1 (Root Menu) ---
 void menuMain(BLESerialUI& uiRef) {
   uiRef.menu("Gate Controller", [](BLESerialMenu& m) {
-    m.info  ("Status",        "Closed");
-    m.info  ("Wi-Fi",         WiFi.isConnected() ? wifiSsid : "Not connected");
+    m.info("Status", "Closed");
+    m.info("Wi-Fi",  WiFi.isConnected() ? wifiSsid : "Not connected");
     if (WiFi.isConnected()) {
       static char url[48];
       snprintf(url, sizeof(url), "http://%s/", WiFi.localIP().toString().c_str());
       m.link("Open Web Interface", url);
     }
-    m.sub   ("Gate Settings", menuGateSettings, nullptr, "Auto-close, motor & PIN");
+    m.section("Configuration");
+    m.sub   ("Gate Settings", menuGateSettings, nullptr, "Auto-close, schedule, motor & PIN");
     m.action("Wi-Fi Setup",   openWifiSetup,    nullptr, nullptr, "Scan & connect to Wi-Fi");
+    m.section("Quick Actions");
     m.action("Trigger Gate",  triggerGate,      "accent", nullptr, "Open / close cycle");
-    m.action("Factory Reset", factoryReset,     "danger", "Reset all saved settings?", "Restore defaults");
+    m.action("Factory Reset", factoryReset,     "danger", "Reset all saved settings?", "Requires Admin PIN (4829)");
   });
 }
 

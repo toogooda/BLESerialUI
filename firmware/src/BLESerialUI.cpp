@@ -9,6 +9,10 @@
 
 BLESerialMenu::BLESerialMenu(BLESerialUI& ui) : _ui(ui) {}
 
+void BLESerialMenu::section(const char* heading) {
+  _ui.section(heading);
+}
+
 void BLESerialMenu::info(const char* label, const char* value) {
   _ui.info(label, value);
 }
@@ -183,6 +187,78 @@ void BLESerialMenu::password(const char* label, char* buf, size_t bufSize,
   }
 }
 
+void BLESerialMenu::pin(const char* label, char* buf, size_t bufSize,
+                        uint8_t fixedLen, const char* hintText) {
+  Entry e;
+  memset(&e, 0, sizeof(e));
+  e.kind = EntryKind::Pin;
+  e.label = label;
+  e.hintText = hintText;
+  e.target.strPtr = buf;
+  e.bufSize = bufSize;
+  e.minLen = fixedLen;
+  e.maxLen = fixedLen;
+  uint8_t tok = 0;
+  if (addEntry(e, tok)) {
+    char tokStr[6];
+    snprintf(tokStr, sizeof(tokStr), "%u", tok);
+    const char* badge = (buf && *buf) ? "••••" : "(unset)";
+    _ui.item(tokStr, label, hintText, badge);
+  }
+}
+
+void BLESerialMenu::date(const char* label, char* buf, size_t bufSize,
+                         const char* hintText) {
+  Entry e;
+  memset(&e, 0, sizeof(e));
+  e.kind = EntryKind::Date;
+  e.label = label;
+  e.hintText = hintText;
+  e.target.strPtr = buf;
+  e.bufSize = bufSize;
+  uint8_t tok = 0;
+  if (addEntry(e, tok)) {
+    char tokStr[6];
+    snprintf(tokStr, sizeof(tokStr), "%u", tok);
+    _ui.item(tokStr, label, hintText, (buf && *buf) ? buf : "(unset)");
+  }
+}
+
+void BLESerialMenu::time(const char* label, char* buf, size_t bufSize,
+                         const char* hintText) {
+  Entry e;
+  memset(&e, 0, sizeof(e));
+  e.kind = EntryKind::Time;
+  e.label = label;
+  e.hintText = hintText;
+  e.target.strPtr = buf;
+  e.bufSize = bufSize;
+  uint8_t tok = 0;
+  if (addEntry(e, tok)) {
+    char tokStr[6];
+    snprintf(tokStr, sizeof(tokStr), "%u", tok);
+    _ui.item(tokStr, label, hintText, (buf && *buf) ? buf : "(unset)");
+  }
+}
+
+void BLESerialMenu::days(const char* label, uint8_t& dayMask,
+                         const char* hintText) {
+  Entry e;
+  memset(&e, 0, sizeof(e));
+  e.kind = EntryKind::Days;
+  e.label = label;
+  e.hintText = hintText;
+  e.target.maskPtr = &dayMask;
+  uint8_t tok = 0;
+  if (addEntry(e, tok)) {
+    char tokStr[6];
+    char badge[28];
+    snprintf(tokStr, sizeof(tokStr), "%u", tok);
+    BLESerialUI::formatDaysBadge(dayMask, badge, sizeof(badge));
+    _ui.item(tokStr, label, hintText, badge);
+  }
+}
+
 void BLESerialMenu::pick(const char* label, int& index, const char* const* options, uint8_t count,
                          const char* hintText) {
   Entry e;
@@ -265,6 +341,42 @@ void BLESerialMenu::executeEntry(uint8_t index) {
       }
       break;
 
+    case EntryKind::Pin:
+      if (e.target.strPtr) {
+        if (_ui.promptPin(e.label, e.hintText, e.target.strPtr, e.bufSize, e.minLen)) {
+          _ui.notifySettingChanged();
+          _ui.toast("PIN updated");
+        }
+      }
+      break;
+
+    case EntryKind::Date:
+      if (e.target.strPtr) {
+        if (_ui.promptDate(e.label, e.hintText, e.target.strPtr, e.bufSize)) {
+          _ui.notifySettingChanged();
+          _ui.toast("Date saved");
+        }
+      }
+      break;
+
+    case EntryKind::Time:
+      if (e.target.strPtr) {
+        if (_ui.promptTime(e.label, e.hintText, e.target.strPtr, e.bufSize)) {
+          _ui.notifySettingChanged();
+          _ui.toast("Time saved");
+        }
+      }
+      break;
+
+    case EntryKind::Days:
+      if (e.target.maskPtr) {
+        if (_ui.promptDays(e.label, e.hintText, *(e.target.maskPtr))) {
+          _ui.notifySettingChanged();
+          _ui.toast("Days saved");
+        }
+      }
+      break;
+
     case EntryKind::Pick:
       if (e.target.intPtr && e.options && e.optCount > 0) {
         if (_ui.promptPick(e.label, e.hintText, *(e.target.intPtr), e.options, e.optCount)) {
@@ -302,6 +414,35 @@ void BLESerialUI::txStr(const char* s) {
   while (*s) {
     txChar(*s++);
   }
+}
+
+void BLESerialUI::txF(const __FlashStringHelper* s) {
+  if (!s) return;
+#if defined(__AVR__)
+  PGM_P p = reinterpret_cast<PGM_P>(s);
+  uint8_t c;
+  while ((c = pgm_read_byte(p++)) != 0) {
+    txChar(static_cast<char>(c));
+  }
+#else
+  txStr(reinterpret_cast<const char*>(s));
+#endif
+}
+
+void BLESerialUI::toastF(const __FlashStringHelper* msg) {
+  if (!msg) return;
+  txF(_richMode ? F("@toast ") : F("* "));
+  txF(msg);
+  txChar('\n');
+  txFlush();
+}
+
+void BLESerialUI::errorF(const __FlashStringHelper* msg) {
+  if (!msg) return;
+  txF(_richMode ? F("@error ") : F("! "));
+  txF(msg);
+  txChar('\n');
+  txFlush();
 }
 
 void BLESerialUI::txEscaped(const char* s) {
@@ -444,7 +585,7 @@ void BLESerialUI::menu(const char* title, BLESerialMenuBuilder builder, const ch
     if (idx >= 1 && idx <= m._count) {
       m.executeEntry(static_cast<uint8_t>(idx - 1));
     } else if (!_richMode) {
-      error("Invalid selection");
+      errorF(F("Invalid selection"));
     }
   }
 
@@ -458,21 +599,21 @@ void BLESerialUI::menu(const char* title, BLESerialMenuBuilder builder, const ch
 void BLESerialUI::beginScreen(const char* title, const char* backToken, const char* subtitle) {
   _pendingBackToken = backToken;
   if (_richMode) {
-    txStr("@screen ");
+    txF(F("@screen "));
     txEscaped(title ? title : "Menu");
     if (backToken && *backToken) {
-      txStr(" | back:");
+      txF(F(" | back:"));
       txEscaped(backToken);
     }
     if (subtitle && *subtitle) {
-      txStr(" | sub:");
+      txF(F(" | sub:"));
       txEscaped(subtitle);
     }
     txChar('\n');
   } else {
-    txStr("\n=== ");
+    txF(F("\n=== "));
     txStr(title ? title : "Menu");
-    txStr(" ===\n");
+    txF(F(" ===\n"));
     if (subtitle && *subtitle) {
       txLine(subtitle);
     }
@@ -482,57 +623,70 @@ void BLESerialUI::beginScreen(const char* title, const char* backToken, const ch
 void BLESerialUI::beginPrompt(const char* title, const char* backToken) {
   _pendingBackToken = backToken;
   if (_richMode) {
-    txStr("@prompt ");
+    txF(F("@prompt "));
     txEscaped(title ? title : "Input");
     if (backToken) {
-      txStr(" | back:");
+      txF(F(" | back:"));
       txEscaped(backToken);
     }
     txChar('\n');
   } else {
-    txStr("\n--- ");
+    txF(F("\n--- "));
     txStr(title ? title : "Input");
-    txStr(" ---\n");
+    txF(F(" ---\n"));
   }
 }
 
 void BLESerialUI::beginWifi(const char* title, const char* backToken, const char* currentSsid) {
   _pendingBackToken = backToken;
   if (_richMode) {
-    txStr("@wifi ");
-    txEscaped(title ? title : "Wi-Fi Setup");
+    txF(F("@wifi "));
+    txEscaped(title ? title : "Wi-Fi");
     if (backToken && *backToken) {
-      txStr(" | back:");
+      txF(F(" | back:"));
       txEscaped(backToken);
     }
     if (currentSsid && *currentSsid) {
-      txStr(" | current:");
+      txF(F(" | current:"));
       txEscaped(currentSsid);
     }
     txChar('\n');
   } else {
-    txStr("\n=== ");
-    txStr(title ? title : "Wi-Fi Setup");
+    txF(F("\n=== "));
+    txStr(title ? title : "Wi-Fi");
     if (currentSsid && *currentSsid) {
-      txStr(" (");
+      txF(F(" ("));
       txStr(currentSsid);
       txChar(')');
     }
-    txStr(" ===\n");
+    txF(F(" ===\n"));
+  }
+}
+
+void BLESerialUI::section(const char* heading) {
+  if (!heading || !*heading) return;
+  if (_richMode) {
+    txF(F("@section "));
+    txEscaped(heading);
+    txChar('\n');
+  } else {
+    txF(F("\n-- "));
+    txStr(heading);
+    txF(F(" --\n"));
   }
 }
 
 void BLESerialUI::info(const char* label, const char* value) {
   if (_richMode) {
-    txStr("@info ");
+    txF(F("@info "));
     txEscaped(label ? label : "");
-    txStr(" | ");
+    txF(F(" | "));
     txEscaped(value ? value : "");
     txChar('\n');
   } else {
     if (label && *label) {
       txStr(label);
-      txStr(": ");
+      txF(F(": "));
     }
     txLine(value ? value : "");
   }
@@ -541,7 +695,7 @@ void BLESerialUI::info(const char* label, const char* value) {
 void BLESerialUI::hint(const char* text) {
   if (!text || !*text) return;
   if (_richMode) {
-    txStr("@hint ");
+    txF(F("@hint "));
     txEscaped(text);
     txChar('\n');
   } else {
@@ -552,15 +706,15 @@ void BLESerialUI::hint(const char* text) {
 void BLESerialUI::link(const char* label, const char* url) {
   if (!url || !*url) return;
   if (_richMode) {
-    txStr("@link ");
+    txF(F("@link "));
     txEscaped(label ? label : url);
-    txStr(" | ");
+    txF(F(" | "));
     txEscaped(url);
     txChar('\n');
   } else {
     if (label && *label) {
       txStr(label);
-      txStr(": ");
+      txF(F(": "));
     }
     txLine(url);
   }
@@ -570,38 +724,38 @@ void BLESerialUI::item(const char* token, const char* label,
                        const char* subtext, const char* badge,
                        const char* style, const char* confirmMsg) {
   if (_richMode) {
-    txStr("@item ");
+    txF(F("@item "));
     txEscaped(token ? token : "");
-    txStr(" | ");
+    txF(F(" | "));
     txEscaped(label ? label : "");
     if (subtext && *subtext) {
-      txStr(" | ");
+      txF(F(" | "));
       txEscaped(subtext);
     }
     if (badge && *badge) {
-      txStr(" | badge:");
+      txF(F(" | badge:"));
       txEscaped(badge);
     }
     if (style && *style) {
-      txStr(" | style:");
+      txF(F(" | style:"));
       txEscaped(style);
     }
     if (confirmMsg && *confirmMsg) {
-      txStr(" | confirm:");
+      txF(F(" | confirm:"));
       txEscaped(confirmMsg);
     }
     txChar('\n');
   } else {
     txChar('[');
     txStr(token ? token : "");
-    txStr("] ");
+    txF(F("] "));
     txStr(label ? label : "");
     if (badge && *badge) {
-      txStr(" (");
+      txF(F(" ("));
       txStr(badge);
       txChar(')');
     } else if (subtext && *subtext) {
-      txStr(" - ");
+      txF(F(" - "));
       txStr(subtext);
     }
     txChar('\n');
@@ -610,47 +764,47 @@ void BLESerialUI::item(const char* token, const char* label,
 
 void BLESerialUI::toggleItem(const char* token, const char* label, bool value, const char* subtext) {
   if (_richMode) {
-    txStr("@toggle ");
+    txF(F("@toggle "));
     txEscaped(token ? token : "");
-    txStr(" | ");
+    txF(F(" | "));
     txEscaped(label ? label : "");
-    txStr(value ? " | 1" : " | 0");
+    txF(value ? F(" | 1") : F(" | 0"));
     if (subtext && *subtext) {
-      txStr(" | ");
+      txF(F(" | "));
       txEscaped(subtext);
     }
     txChar('\n');
   } else {
     txChar('[');
     txStr(token ? token : "");
-    txStr("] ");
+    txF(F("] "));
     txStr(label ? label : "");
-    txStr(value ? " [ON]\n" : " [OFF]\n");
+    txF(value ? F(" [ON]\n") : F(" [OFF]\n"));
   }
 }
 
 void BLESerialUI::pickItem(const char* token, const char* label, bool selected) {
   if (_richMode) {
-    txStr("@pick ");
+    txF(F("@pick "));
     txEscaped(token ? token : "");
-    txStr(" | ");
+    txF(F(" | "));
     txEscaped(label ? label : "");
-    if (selected) txStr(" | selected");
+    if (selected) txF(F(" | selected"));
     txChar('\n');
   } else {
     txChar('[');
     txStr(token ? token : "");
-    txStr("] ");
+    txF(F("] "));
     txStr(label ? label : "");
-    txStr(selected ? " *\n" : "\n");
+    txF(selected ? F(" *\n") : F("\n"));
   }
 }
 
 void BLESerialUI::inputText(const char* currentVal, uint8_t minLen, uint8_t maxLen, const char* placeholder) {
   if (_richMode) {
-    txStr("@input text");
+    txF(F("@input text"));
     if (currentVal && *currentVal) {
-      txStr(" | value:");
+      txF(F(" | value:"));
       txEscaped(currentVal);
     }
     if (minLen > 0) {
@@ -664,24 +818,24 @@ void BLESerialUI::inputText(const char* currentVal, uint8_t minLen, uint8_t maxL
       txStr(buf);
     }
     if (placeholder && *placeholder) {
-      txStr(" | placeholder:");
+      txF(F(" | placeholder:"));
       txEscaped(placeholder);
     }
     txChar('\n');
   } else {
-    txStr("Enter text");
+    txF(F("Enter text"));
     if (currentVal && *currentVal) {
-      txStr(" [");
+      txF(F(" ["));
       txStr(currentVal);
       txChar(']');
     }
-    txStr(" (blank=cancel):\n> ");
+    txF(F(" (blank=cancel):\n> "));
   }
 }
 
 void BLESerialUI::inputPassword(uint8_t minLen, uint8_t maxLen, const char* placeholder) {
   if (_richMode) {
-    txStr("@input password");
+    txF(F("@input password"));
     if (minLen > 0) {
       char buf[16];
       snprintf(buf, sizeof(buf), " | minlen:%u", minLen);
@@ -693,34 +847,130 @@ void BLESerialUI::inputPassword(uint8_t minLen, uint8_t maxLen, const char* plac
       txStr(buf);
     }
     if (placeholder && *placeholder) {
-      txStr(" | placeholder:");
+      txF(F(" | placeholder:"));
       txEscaped(placeholder);
     }
     txChar('\n');
   } else {
-    txStr("Enter password (blank=cancel):\n> ");
+    txF(F("Enter password (blank=cancel):\n> "));
+  }
+}
+
+void BLESerialUI::inputPin(uint8_t fixedLen, uint8_t minLen, uint8_t maxLen) {
+  char buf[20];
+  if (_richMode) {
+    txF(F("@input pin"));
+    if (fixedLen > 0) {
+      snprintf(buf, sizeof(buf), " | len:%u", fixedLen);
+      txStr(buf);
+    } else {
+      if (minLen > 0) {
+        snprintf(buf, sizeof(buf), " | minlen:%u", minLen);
+        txStr(buf);
+      }
+      if (maxLen > 0) {
+        snprintf(buf, sizeof(buf), " | maxlen:%u", maxLen);
+        txStr(buf);
+      }
+    }
+    txChar('\n');
+  } else {
+    if (fixedLen > 0) {
+      snprintf(buf, sizeof(buf), "Enter %u-digit PIN", fixedLen);
+      txStr(buf);
+    } else {
+      txF(F("Enter PIN"));
+    }
+    txF(F(" (blank=cancel):\n> "));
+  }
+}
+
+void BLESerialUI::inputDate(const char* currentVal, const char* minDate, const char* maxDate) {
+  if (_richMode) {
+    txF(F("@input date"));
+    if (currentVal && *currentVal) {
+      txF(F(" | value:"));
+      txEscaped(currentVal);
+    }
+    if (minDate && *minDate) {
+      txF(F(" | min:"));
+      txEscaped(minDate);
+    }
+    if (maxDate && *maxDate) {
+      txF(F(" | max:"));
+      txEscaped(maxDate);
+    }
+    txChar('\n');
+  } else {
+    txF(F("Date YYYY-MM-DD"));
+    if (currentVal && *currentVal) {
+      txF(F(" ["));
+      txStr(currentVal);
+      txChar(']');
+    }
+    txF(F(" (blank=cancel):\n> "));
+  }
+}
+
+void BLESerialUI::inputTime(const char* currentVal) {
+  if (_richMode) {
+    txF(F("@input time"));
+    if (currentVal && *currentVal) {
+      txF(F(" | value:"));
+      txEscaped(currentVal);
+    }
+    txChar('\n');
+  } else {
+    txF(F("Time HH:MM"));
+    if (currentVal && *currentVal) {
+      txF(F(" ["));
+      txStr(currentVal);
+      txChar(']');
+    }
+    txF(F(" (blank=cancel):\n> "));
+  }
+}
+
+void BLESerialUI::inputDays(uint8_t dayMask) {
+  char bits[8];
+  for (uint8_t i = 0; i < 7; ++i) {
+    bits[i] = (dayMask & (1u << i)) ? '1' : '0';
+  }
+  bits[7] = '\0';
+
+  if (_richMode) {
+    txF(F("@input days | value:"));
+    txStr(bits);
+    txChar('\n');
+  } else {
+    char badge[28];
+    formatDaysBadge(dayMask, badge, sizeof(badge));
+    txF(F("Days ["));
+    txStr(badge);
+    txF(F("] 7 bits Mon..Sun (blank=cancel):\n> "));
   }
 }
 
 void BLESerialUI::inputNumber(int currentVal, int minVal, int maxVal, int step, const char* unit) {
   char buf[48];
   if (_richMode) {
-    snprintf(buf, sizeof(buf), "@input number | value:%d | min:%d | max:%d | step:%d",
+    txF(F("@input number"));
+    snprintf(buf, sizeof(buf), " | value:%d | min:%d | max:%d | step:%d",
              currentVal, minVal, maxVal, step > 0 ? step : 1);
     txStr(buf);
     if (unit && *unit) {
-      txStr(" | unit:");
+      txF(F(" | unit:"));
       txEscaped(unit);
     }
     txChar('\n');
   } else {
-    snprintf(buf, sizeof(buf), "Enter number (%d..%d) [%d]", minVal, maxVal, currentVal);
+    snprintf(buf, sizeof(buf), "Number (%d..%d) [%d]", minVal, maxVal, currentVal);
     txStr(buf);
     if (unit && *unit) {
       txChar(' ');
       txStr(unit);
     }
-    txStr(" (blank=cancel):\n> ");
+    txF(F(" (blank=cancel):\n> "));
   }
 }
 
@@ -732,32 +982,32 @@ void BLESerialUI::inputFloat(float currentVal, float minVal, float maxVal, float
   dtostrf(step > 0.0f ? step : 0.1f, 0, decimals, stepS);
 
   if (_richMode) {
-    txStr("@input number | value:");
+    txF(F("@input number | value:"));
     txStr(curS);
-    txStr(" | min:");
+    txF(F(" | min:"));
     txStr(minS);
-    txStr(" | max:");
+    txF(F(" | max:"));
     txStr(maxS);
-    txStr(" | step:");
+    txF(F(" | step:"));
     txStr(stepS);
     if (unit && *unit) {
-      txStr(" | unit:");
+      txF(F(" | unit:"));
       txEscaped(unit);
     }
     txChar('\n');
   } else {
-    txStr("Enter value (");
+    txF(F("Value ("));
     txStr(minS);
-    txStr("..");
+    txF(F(".."));
     txStr(maxS);
-    txStr(") [");
+    txF(F(") ["));
     txStr(curS);
-    txStr("]");
+    txChar(']');
     if (unit && *unit) {
       txChar(' ');
       txStr(unit);
     }
-    txStr(" (blank=cancel):\n> ");
+    txF(F(" (blank=cancel):\n> "));
   }
 }
 
@@ -780,14 +1030,14 @@ void BLESerialUI::wifiAp(int index, const char* ssid, int rssi, bool secured) {
 
 void BLESerialUI::endScreen() {
   if (_richMode) {
-    txLine("@end");
+    txF(F("@end\n"));
   } else {
     if (_pendingBackToken && *_pendingBackToken) {
       txChar('[');
       txStr(_pendingBackToken);
-      txStr("] Back\n");
+      txF(F("] Back\n"));
     }
-    txStr("> ");
+    txF(F("> "));
   }
   _pendingBackToken = nullptr;
   txFlush();
@@ -795,7 +1045,7 @@ void BLESerialUI::endScreen() {
 
 void BLESerialUI::busy(const char* message) {
   if (_richMode) {
-    txStr("@busy ");
+    txF(F("@busy "));
     txEscaped(message ? message : "Please wait...");
     txChar('\n');
   } else {
@@ -806,27 +1056,19 @@ void BLESerialUI::busy(const char* message) {
 
 void BLESerialUI::toast(const char* message) {
   if (!message || !*message) return;
-  if (_richMode) {
-    txStr("@toast ");
-    txEscaped(message);
-    txChar('\n');
-  } else {
-    txStr("* ");
-    txLine(message);
-  }
+  txF(_richMode ? F("@toast ") : F("* "));
+  if (_richMode) txEscaped(message);
+  else txStr(message);
+  txChar('\n');
   txFlush();
 }
 
 void BLESerialUI::error(const char* message) {
   if (!message || !*message) return;
-  if (_richMode) {
-    txStr("@error ");
-    txEscaped(message);
-    txChar('\n');
-  } else {
-    txStr("! ");
-    txLine(message);
-  }
+  txF(_richMode ? F("@error ") : F("! "));
+  if (_richMode) txEscaped(message);
+  else txStr(message);
+  txChar('\n');
   txFlush();
 }
 
@@ -850,7 +1092,7 @@ bool BLESerialUI::promptText(const char* title, const char* hintText, char* buf,
     if (res != BLESerialReadResult::Ok) return false;
 
     if (strlen(line) < minLen) {
-      error("Input is too short");
+      errorF(F("Too short"));
       continue;
     }
     strncpy(buf, line, bufSize - 1);
@@ -877,15 +1119,218 @@ bool BLESerialUI::promptPassword(const char* title, const char* hintText, char* 
 
     size_t len = strlen(line);
     if (len < minLen) {
-      error("Password is too short");
+      errorF(F("Too short"));
       continue;
     }
     if (len > effMax) {
-      error("Password is too long");
+      errorF(F("Too long"));
       continue;
     }
     strncpy(buf, line, bufSize - 1);
     buf[bufSize - 1] = '\0';
+    return true;
+  }
+  return false;
+}
+
+static bool isAllDigits(const char* s) {
+  if (!s || !*s) return false;
+  while (*s) {
+    if (*s < '0' || *s > '9') return false;
+    ++s;
+  }
+  return true;
+}
+
+bool BLESerialUI::promptPin(const char* title, const char* hintText, char* buf, size_t bufSize,
+                            uint8_t fixedLen, uint8_t minLen, uint8_t maxLen) {
+  if (!buf || bufSize < 2) return false;
+  char line[BLESERIALUI_LINE_BUF];
+  uint8_t effMin = (fixedLen > 0) ? fixedLen : minLen;
+  uint8_t effMax = (fixedLen > 0) ? fixedLen : ((maxLen > 0 && maxLen < bufSize) ? maxLen : static_cast<uint8_t>(bufSize - 1));
+  if (effMax >= bufSize) effMax = static_cast<uint8_t>(bufSize - 1);
+
+  while (_transport.isConnected()) {
+    beginPrompt(title, "");
+    if (hintText && *hintText) hint(hintText);
+    inputPin(fixedLen, effMin, effMax);
+    endScreen();
+
+    BLESerialReadResult res = waitLine(line, sizeof(line));
+    if (res == BLESerialReadResult::UpgradedToRich) continue;
+    if (res != BLESerialReadResult::Ok) return false;
+
+    size_t len = strlen(line);
+    if (!isAllDigits(line)) {
+      errorF(F("Digits only"));
+      continue;
+    }
+    if (len < effMin || len > effMax) {
+      errorF(F("Invalid PIN length"));
+      continue;
+    }
+    strncpy(buf, line, bufSize - 1);
+    buf[bufSize - 1] = '\0';
+    return true;
+  }
+  return false;
+}
+
+bool BLESerialUI::requirePin(const char* title, const char* expectedPin, uint8_t maxAttempts, const char* hintText) {
+  if (!expectedPin || !*expectedPin) return true;
+  uint8_t pinLen = static_cast<uint8_t>(strlen(expectedPin));
+  if (maxAttempts == 0) maxAttempts = 1;
+
+  char attempt[17];
+  for (uint8_t tries = 0; tries < maxAttempts && _transport.isConnected(); ++tries) {
+    if (!promptPin(title ? title : "Enter PIN", hintText, attempt, sizeof(attempt), pinLen)) {
+      return false;
+    }
+    if (strcmp(attempt, expectedPin) == 0) {
+      return true;
+    }
+    uint8_t left = static_cast<uint8_t>(maxAttempts - tries - 1);
+    if (left > 0) {
+      char msg[40];
+      snprintf(msg, sizeof(msg), "Incorrect PIN (%u %s left)", left, left == 1 ? "try" : "tries");
+      error(msg);
+    } else {
+      errorF(F("Too many attempts"));
+    }
+  }
+  return false;
+}
+
+bool BLESerialUI::promptDate(const char* title, const char* hintText, char* buf, size_t bufSize,
+                             const char* minDate, const char* maxDate) {
+  if (!buf || bufSize < 11) return false;
+  char line[BLESERIALUI_LINE_BUF];
+
+  while (_transport.isConnected()) {
+    beginPrompt(title, "");
+    if (hintText && *hintText) hint(hintText);
+    inputDate(buf, minDate, maxDate);
+    endScreen();
+
+    BLESerialReadResult res = waitLine(line, sizeof(line));
+    if (res == BLESerialReadResult::UpgradedToRich) continue;
+    if (res != BLESerialReadResult::Ok) return false;
+
+    if (strlen(line) != 10 || line[4] != '-' || line[7] != '-') {
+      errorF(F("Use YYYY-MM-DD"));
+      continue;
+    }
+    strncpy(buf, line, bufSize - 1);
+    buf[bufSize - 1] = '\0';
+    return true;
+  }
+  return false;
+}
+
+bool BLESerialUI::promptTime(const char* title, const char* hintText, char* buf, size_t bufSize) {
+  if (!buf || bufSize < 6) return false;
+  char line[BLESERIALUI_LINE_BUF];
+
+  while (_transport.isConnected()) {
+    beginPrompt(title, "");
+    if (hintText && *hintText) hint(hintText);
+    inputTime(buf);
+    endScreen();
+
+    BLESerialReadResult res = waitLine(line, sizeof(line));
+    if (res == BLESerialReadResult::UpgradedToRich) continue;
+    if (res != BLESerialReadResult::Ok) return false;
+
+    if (strlen(line) != 5 || line[2] != ':') {
+      errorF(F("Use HH:MM"));
+      continue;
+    }
+    int hh = (line[0] - '0') * 10 + (line[1] - '0');
+    int mm = (line[3] - '0') * 10 + (line[4] - '0');
+    if (hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+      errorF(F("Invalid time"));
+      continue;
+    }
+    strncpy(buf, line, bufSize - 1);
+    buf[bufSize - 1] = '\0';
+    return true;
+  }
+  return false;
+}
+
+void BLESerialUI::formatDaysBadge(uint8_t dayMask, char* outBuf, size_t outSize) {
+  if (!outBuf || outSize == 0) return;
+  dayMask &= 0x7F;
+  if (dayMask == 0) {
+    strncpy(outBuf, "None", outSize - 1);
+    outBuf[outSize - 1] = '\0';
+    return;
+  }
+  if (dayMask == BLESERIALUI_EVERYDAY) {
+    strncpy(outBuf, "Every day", outSize - 1);
+    outBuf[outSize - 1] = '\0';
+    return;
+  }
+  if (dayMask == BLESERIALUI_WEEKDAYS) {
+    strncpy(outBuf, "Weekdays", outSize - 1);
+    outBuf[outSize - 1] = '\0';
+    return;
+  }
+  if (dayMask == BLESERIALUI_WEEKENDS) {
+    strncpy(outBuf, "Weekends", outSize - 1);
+    outBuf[outSize - 1] = '\0';
+    return;
+  }
+
+  static const char* const NAMES[7] = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
+  outBuf[0] = '\0';
+  size_t used = 0;
+  for (uint8_t i = 0; i < 7; ++i) {
+    if (dayMask & (1u << i)) {
+      if (used > 0 && used + 2 < outSize) {
+        outBuf[used++] = ',';
+        outBuf[used++] = ' ';
+      }
+      const char* n = NAMES[i];
+      while (*n && used + 1 < outSize) {
+        outBuf[used++] = *n++;
+      }
+      outBuf[used] = '\0';
+    }
+  }
+}
+
+bool BLESerialUI::promptDays(const char* title, const char* hintText, uint8_t& dayMask) {
+  char line[BLESERIALUI_LINE_BUF];
+  while (_transport.isConnected()) {
+    beginPrompt(title, "");
+    if (hintText && *hintText) hint(hintText);
+    inputDays(dayMask);
+    endScreen();
+
+    BLESerialReadResult res = waitLine(line, sizeof(line));
+    if (res == BLESerialReadResult::UpgradedToRich) continue;
+    if (res != BLESerialReadResult::Ok) return false;
+
+    if (strlen(line) != 7) {
+      errorF(F("Enter 7 bits (Mon..Sun)"));
+      continue;
+    }
+    uint8_t nextMask = 0;
+    bool valid = true;
+    for (uint8_t i = 0; i < 7; ++i) {
+      if (line[i] == '1') {
+        nextMask |= static_cast<uint8_t>(1u << i);
+      } else if (line[i] != '0') {
+        valid = false;
+        break;
+      }
+    }
+    if (!valid) {
+      errorF(F("Use only 0 and 1"));
+      continue;
+    }
+    dayMask = nextMask;
     return true;
   }
   return false;
@@ -906,7 +1351,7 @@ bool BLESerialUI::promptNumber(const char* title, const char* hintText, int& val
     char* endPtr = nullptr;
     long parsed = strtol(line, &endPtr, 10);
     if (endPtr == line || *endPtr != '\0' || parsed < minVal || parsed > maxVal) {
-      error("Value out of range");
+      errorF(F("Out of range"));
       continue;
     }
     value = static_cast<int>(parsed);
@@ -930,7 +1375,7 @@ bool BLESerialUI::promptFloat(const char* title, const char* hintText, float& va
     char* endPtr = nullptr;
     double parsed = strtod(line, &endPtr);
     if (endPtr == line || *endPtr != '\0' || parsed < minVal || parsed > maxVal) {
-      error("Value out of range");
+      errorF(F("Out of range"));
       continue;
     }
     value = static_cast<float>(parsed);
@@ -964,7 +1409,7 @@ bool BLESerialUI::promptPick(const char* title, const char* hintText, int& index
       index = picked - 1;
       return true;
     }
-    error("Invalid selection");
+    errorF(F("Invalid selection"));
   }
   return false;
 }
