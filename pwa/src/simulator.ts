@@ -27,7 +27,8 @@ type DemoScreenId =
   | 'wifi'
   | 'wifi_manual'
   | 'wifi_pass'
-  | 'wifi_done';
+  | 'wifi_done'
+  | 'diagnostics';
 
 function formatDaysLabel(bits: string): string {
   if (bits === '1111111') return 'Every day';
@@ -49,6 +50,9 @@ export class DemoTransport implements SerialTransport {
   private readonly callbacks: TransportCallbacks;
   private stack: DemoScreenId[] = ['main'];
   private pinAttemptsLeft = 3;
+  private liveTimer = 0;
+  private liveStep = 0;
+  private motorPulseTicks = 0;
 
   private state = {
     gateStatus: 'Closed',
@@ -114,16 +118,32 @@ export class DemoTransport implements SerialTransport {
             this.renderCurrent();
           }, 550);
         } else if (trimmed === '3') {
+          this.stack.push('diagnostics');
+          this.renderCurrent();
+          this.startLiveDemo();
+        } else if (trimmed === '4') {
           this.emit('@busy Activating gate relay...\n');
           setTimeout(() => {
             this.state.gateStatus = this.state.gateStatus === 'Closed' ? 'Open' : 'Closed';
             this.emit(`@toast Gate is now ${this.state.gateStatus}\n`);
             this.renderCurrent();
           }, 650);
-        } else if (trimmed === '4') {
+        } else if (trimmed === '5') {
           this.pinAttemptsLeft = 3;
           this.stack.push('reset_pin_guard');
           this.renderCurrent();
+        }
+        break;
+
+      case 'diagnostics':
+        if (trimmed === 'b' || trimmed === '' || trimmed === '@back') {
+          this.stopLiveDemo();
+          this.stack.pop();
+          this.renderCurrent();
+        } else if (trimmed === '1') {
+          this.motorPulseTicks = 10;
+          this.emit(`@val state | ${this.state.gateStatus === 'Closed' ? 'Opening...' : 'Closing...'}\n`);
+          this.emit('@toast Motor cycle started\n');
         }
         break;
 
@@ -412,9 +432,22 @@ export class DemoTransport implements SerialTransport {
           '@section Configuration',
           '@item 1 | Gate Settings | Auto-close, schedule, motor & PIN',
           `@item 2 | Wi-Fi Setup | Connected (${this.state.wifiSsid})`,
+          '@item 3 | Live Diagnostics | Live telemetry & motor current chart',
           '@section Quick Actions',
-          '@item 3 | Trigger Gate Now | Open / close cycle | style:accent',
-          '@item 4 | Factory Reset | Requires Admin PIN (4829) | style:danger | confirm:Reset all saved gate settings?',
+          '@item 4 | Trigger Gate Now | Open / close cycle | style:accent',
+          '@item 5 | Factory Reset | Requires Admin PIN (4829) | style:danger | confirm:Reset all saved gate settings?',
+          '@end',
+        ]);
+        break;
+
+      case 'diagnostics':
+        this.emitScreen([
+          '@screen Live Diagnostics | back:b | sub:Streaming live telemetry',
+          `@info Gate State | ${this.state.gateStatus} | id:state`,
+          `@info Battery | ${this.state.batteryV} | id:bat`,
+          '@info Wi-Fi RSSI | -53 dBm | id:rssi',
+          '@chart Motor Current | unit:A | min:0 | max:10 | points:50',
+          '@item 1 | Pulse Gate Motor | Watch inrush & travel current live | style:accent',
           '@end',
         ]);
         break;
@@ -596,8 +629,47 @@ export class DemoTransport implements SerialTransport {
     }
   }
 
+  private startLiveDemo(): void {
+    this.stopLiveDemo();
+    const tick = () => {
+      if (!this.connected || this.stack[this.stack.length - 1] !== 'diagnostics') {
+        this.stopLiveDemo();
+        return;
+      }
+      this.liveStep++;
+      let amps = 0.2 + 0.06 * Math.sin(this.liveStep * 0.45);
+      if (this.motorPulseTicks > 0) {
+        if (this.motorPulseTicks >= 9) {
+          amps = 7.25;
+        } else if (this.motorPulseTicks >= 3) {
+          amps = 3.45 + 0.35 * Math.sin(this.liveStep * 0.9);
+        } else {
+          amps = 1.25;
+        }
+        this.motorPulseTicks--;
+        if (this.motorPulseTicks === 0) {
+          this.state.gateStatus = this.state.gateStatus === 'Closed' ? 'Open' : 'Closed';
+          this.emit(`@val state | ${this.state.gateStatus}\n`);
+        }
+      }
+      const volts = (12.84 - amps * 0.09).toFixed(2);
+      const rssi = Math.round(-53 + Math.sin(this.liveStep * 0.3) * 3);
+      this.emit(`@val bat | ${volts} V\n@val rssi | ${rssi} dBm\n@pt ${amps.toFixed(2)}\n`);
+    };
+    tick();
+    this.liveTimer = window.setInterval(tick, 350);
+  }
+
+  private stopLiveDemo(): void {
+    if (this.liveTimer) {
+      window.clearInterval(this.liveTimer);
+      this.liveTimer = 0;
+    }
+  }
+
   async disconnect(): Promise<void> {
     if (!this.connected) return;
+    this.stopLiveDemo();
     this.connected = false;
     this.callbacks.onDisconnect();
   }

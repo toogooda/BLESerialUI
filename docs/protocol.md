@@ -36,7 +36,8 @@ Screens are buffered by the client and replace the active view cleanly upon rece
 | Tag | Syntax | Description |
 | :--- | :--- | :--- |
 | `@section` | `@section <Heading>` | Subtle section heading / visual group divider inside a menu. |
-| `@info` | `@info <Label> \| <Value>` | Read-only status key/value card. |
+| `@info` | `@info <Label> \| <Value> [\| id:<id>]` | Read-only status key/value card (optional `id:` enables in-place `@val` live updates). |
+| `@chart` | `@chart <Title> [\| unit:<str>] [\| min:<n>] [\| max:<n>] [\| points:<n>]` | Live SVG line chart card (auto-scales if `min`/`max` omitted; default 60 points). |
 | `@hint` | `@hint <Text>` | Muted descriptive/helper text. |
 | `@link` | `@link <Label> \| <URL>` | Tappable external URL card (opens in new tab). |
 | `@item` | `@item <token> \| <Label> [\| <Subtext>] [\| badge:<text>] [\| style:accent\|danger] [\| confirm:<Msg>]` | Action or submenu card. Sends `<token>\n`. |
@@ -51,10 +52,12 @@ Screens are buffered by the client and replace the active view cleanly upon rece
 - **`time`:** Native time picker (`value:HH:MM`). Sends `HH:MM\n`.
 - **`days`:** 7-pill Mon–Sun multi-select bar + presets (`value:1111100`, 7 bits Mon→Sun). Sends 7-bit string e.g. `1111100\n`.
 
-### Transient Feedback (Sent Anytime Outside `@screen`…`@end`)
+### Transient Feedback & Live Streaming (Sent Anytime Outside `@screen`…`@end`)
 - `@busy <Message>` — Loading spinner overlay (cleared automatically by the next screen or banner).
 - `@toast <Message>` — Success/info toast banner.
 - `@error <Message>` — Error banner.
+- `@val <id> | <Value>` — Updates the `@info` tile matching `id:<id>` in-place without redrawing the screen.
+- `@pt <number>` — Appends a numeric data point to the active `@chart` (e.g. `@pt 2.45`).
 
 ---
 

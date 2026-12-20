@@ -9,6 +9,16 @@ export interface InfoElement {
   kind: 'info';
   label: string;
   value: string;
+  id?: string;
+}
+
+export interface ChartElement {
+  kind: 'chart';
+  title: string;
+  unit?: string;
+  min?: number;
+  max?: number;
+  points: number;
 }
 
 export interface HintElement {
@@ -74,6 +84,7 @@ export interface ApElement {
 export type ScreenElement =
   | SectionElement
   | InfoElement
+  | ChartElement
   | HintElement
   | LinkElement
   | ItemElement
@@ -97,6 +108,8 @@ export type ProtocolEvent =
   | { type: 'busy'; message: string }
   | { type: 'toast'; message: string }
   | { type: 'error'; message: string }
+  | { type: 'val'; id: string; value: string }
+  | { type: 'pt'; value: number }
   | { type: 'raw'; line: string };
 
 /**
@@ -244,6 +257,22 @@ export class ProtocolParser {
         this.onEvent({ type: 'error', message: rest });
         break;
 
+      case '@val': {
+        const parts = splitFields(rest);
+        if (parts.length >= 2 && parts[0]) {
+          this.onEvent({ type: 'val', id: parts[0], value: parts[1] });
+        }
+        break;
+      }
+
+      case '@pt': {
+        const n = Number(rest.trim());
+        if (Number.isFinite(n)) {
+          this.onEvent({ type: 'pt', value: n });
+        }
+        break;
+      }
+
       case '@section': {
         if (!this.draft || !rest) break;
         this.draft.elements.push({ kind: 'section', heading: splitFields(rest).join(' | ') });
@@ -253,11 +282,33 @@ export class ProtocolParser {
       case '@info': {
         if (!this.draft) break;
         const parts = splitFields(rest);
+        const { mods } = parseModifiers(parts, 2);
         if (parts.length >= 2) {
-          this.draft.elements.push({ kind: 'info', label: parts[0], value: parts[1] });
+          this.draft.elements.push({
+            kind: 'info',
+            label: parts[0],
+            value: parts[1],
+            id: mods.id || undefined,
+          });
         } else if (parts[0]) {
           this.draft.elements.push({ kind: 'info', label: '', value: parts[0] });
         }
+        break;
+      }
+
+      case '@chart': {
+        if (!this.draft) break;
+        const parts = splitFields(rest);
+        const { mods } = parseModifiers(parts, 1);
+        const pts = toOptionalNum(mods.points);
+        this.draft.elements.push({
+          kind: 'chart',
+          title: parts[0] || 'Live Chart',
+          unit: mods.unit || undefined,
+          min: toOptionalNum(mods.min),
+          max: toOptionalNum(mods.max),
+          points: pts && pts >= 5 ? Math.min(300, Math.round(pts)) : 60,
+        });
         break;
       }
 
