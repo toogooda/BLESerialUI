@@ -25,7 +25,7 @@ interface LogEntry {
   time: string;
 }
 
-const APP_VERSION = 'v1.2';
+const APP_VERSION = 'v1.2.1';
 const urlParams = new URLSearchParams(window.location.search);
 const qrPrefix = urlParams.get('prefix')?.trim() || '';
 const qrTitle = urlParams.get('title')?.trim() || 'BLESerialUI';
@@ -85,8 +85,9 @@ function showBanner(type: 'toast' | 'error', message: string): void {
   window.clearTimeout(appState.bannerTimer);
   appState.bannerTimer = window.setTimeout(() => {
     appState.banner = null;
-    render();
-  }, type === 'error' ? 5000 : 3200);
+    renderToastHostOnly();
+  }, type === 'error' ? 5000 : 3000);
+  renderToastHostOnly();
 }
 
 function escapeHtml(s: string): string {
@@ -137,15 +138,22 @@ const parser = new ProtocolParser((ev: ProtocolEvent) => {
       break;
     case 'toast':
       clearPending();
-      appState.busyMessage = null;
+      if (appState.busyMessage) {
+        appState.busyMessage = null;
+        render();
+      } else {
+        // Clear any pending button spinner state without jumping layout
+        render();
+      }
       showBanner('toast', ev.message);
-      render();
       break;
     case 'error':
       clearPending();
-      appState.busyMessage = null;
-      showBanner('error', ev.message);
+      if (appState.busyMessage) {
+        appState.busyMessage = null;
+      }
       render();
+      showBanner('error', ev.message);
       break;
     case 'screen': {
       clearPending();
@@ -331,23 +339,40 @@ function signalBarsSvg(rssi: number): string {
     </div>`;
 }
 
-function renderBanner(): string {
+function renderFloatingToast(): string {
   if (!appState.banner) return '';
   const isErr = appState.banner.type === 'error';
-  const cls = isErr
-    ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300'
-    : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300';
+  const pillCls = isErr
+    ? 'bg-rose-600/95 text-white border-rose-500/40'
+    : 'bg-slate-900/95 text-white dark:bg-slate-100/95 dark:text-slate-900 border-slate-700/40 dark:border-slate-300/60';
+  const icon = isErr
+    ? '<svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" d="M12 8v4m0 4h.01"/></svg>'
+    : '<svg class="w-4 h-4 text-emerald-400 dark:text-emerald-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>';
   return `
-    <div class="screen-enter rounded-2xl border px-4 py-3 text-sm font-medium flex items-center justify-between gap-3 ${cls}">
-      <span>${escapeHtml(appState.banner.message)}</span>
-      <button data-action="dismiss-banner" class="opacity-70 hover:opacity-100 text-xs px-1.5 py-0.5 rounded-lg" aria-label="Dismiss">✕</button>
+    <div class="fixed inset-x-0 bottom-3.5 z-40 flex justify-center px-4 pointer-events-none">
+      <div role="status" aria-live="polite" class="toast-enter pointer-events-auto max-w-md rounded-full border shadow-2xl shadow-slate-950/25 backdrop-blur-md px-4 py-2 text-xs sm:text-sm font-medium flex items-center gap-2.5 ${pillCls}">
+        ${icon}
+        <span class="truncate">${escapeHtml(appState.banner.message)}</span>
+        <button data-action="dismiss-banner" class="opacity-70 hover:opacity-100 text-xs pl-1 shrink-0" aria-label="Dismiss">✕</button>
+      </div>
     </div>`;
+}
+
+function renderToastHostOnly(): void {
+  const host = document.getElementById('toastHost');
+  if (!host) return;
+  host.innerHTML = renderFloatingToast();
+  host.querySelector('[data-action="dismiss-banner"]')?.addEventListener('click', () => {
+    appState.banner = null;
+    window.clearTimeout(appState.bannerTimer);
+    renderToastHostOnly();
+  });
 }
 
 function renderConnectView(): string {
   const supported = isWebBluetoothSupported();
   return `
-    <div id="layoutFrame" class="h-dvh overflow-hidden flex flex-col items-center p-3 sm:p-6">
+    <div id="layoutFrame" class="h-dvh overflow-hidden flex flex-col items-center p-3 sm:p-6 pb-16 sm:pb-16">
       <div id="layoutColumn" class="w-full max-w-lg max-h-full flex flex-col gap-4 min-h-0">
         <div class="flex items-center justify-between px-1 shrink-0">
           <div class="flex items-center gap-2.5">
@@ -368,8 +393,6 @@ function renderConnectView(): string {
             </button>
           </div>
         </div>
-
-        ${renderBanner()}
 
         <div id="mainCardScroll" class="screen-enter rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl shadow-slate-900/5 dark:shadow-black/30 p-6 space-y-5 overflow-y-auto min-h-0 thin-scroll">
           <div class="space-y-1.5">
@@ -996,7 +1019,7 @@ function renderConnectedView(): string {
   const sub = screen?.subtitle || (screen?.currentSsid ? `Current Wi-Fi: ${screen.currentSsid}` : `${transport.deviceName} · Connected`);
 
   return `
-    <div id="layoutFrame" class="h-dvh overflow-hidden flex flex-col items-center p-3 sm:p-6">
+    <div id="layoutFrame" class="h-dvh overflow-hidden flex flex-col items-center p-3 sm:p-6 pb-16 sm:pb-16">
       <div id="layoutColumn" class="w-full max-w-lg max-h-full flex flex-col gap-3 min-h-0">
         <div class="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl shadow-slate-900/5 dark:shadow-black/30 overflow-hidden flex flex-col min-h-0">
           <!-- Pinned Header -->
@@ -1021,8 +1044,6 @@ function renderConnectedView(): string {
               <button data-action="disconnect" class="px-2.5 h-8 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:border-rose-500 hover:text-rose-500 transition">Exit</button>
             </div>
           </header>
-
-          ${appState.banner ? `<div class="shrink-0 px-4 pt-3">${renderBanner()}</div>` : ''}
 
           <!-- Scrollable Screen Body -->
           <main id="mainCardScroll" class="p-4 sm:p-5 overflow-y-auto min-h-0 thin-scroll">
@@ -1085,7 +1106,8 @@ function bindEvents(root: HTMLElement): void {
         }
         case 'dismiss-banner':
           appState.banner = null;
-          render();
+          window.clearTimeout(appState.bannerTimer);
+          renderToastHostOnly();
           break;
         case 'resend-handshake':
           void sendToken('@UI 1');
@@ -1360,7 +1382,7 @@ window.addEventListener('appinstalled', () => {
 function render(): void {
   const root = document.getElementById('app');
   if (!root) return;
-  root.innerHTML = appState.transport ? renderConnectedView() : renderConnectView();
+  root.innerHTML = `${appState.transport ? renderConnectedView() : renderConnectView()}<div id="toastHost">${renderFloatingToast()}</div>`;
   bindEvents(root);
   requestAnimationFrame(fitStandaloneWindow);
 }
