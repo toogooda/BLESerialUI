@@ -6,6 +6,7 @@ import {
 } from './ble';
 import {
   ProtocolParser,
+  type ChartElement,
   type InputElement,
   type ItemElement,
   type ProtocolEvent,
@@ -24,6 +25,7 @@ interface LogEntry {
   time: string;
 }
 
+const APP_VERSION = 'v1.2';
 const urlParams = new URLSearchParams(window.location.search);
 const qrPrefix = urlParams.get('prefix')?.trim() || '';
 const qrTitle = urlParams.get('title')?.trim() || 'BLESerialUI';
@@ -41,6 +43,8 @@ const appState = {
   pendingTimer: 0 as number,
   pinVisible: false,
   daysDraft: '1111100',
+  chartPoints: [] as number[],
+  chartPaused: false,
   showLog: false,
   logs: [] as LogEntry[],
   deferredInstall: null as BeforeInstallPromptEvent | null,
@@ -147,12 +151,37 @@ const parser = new ProtocolParser((ev: ProtocolEvent) => {
       clearPending();
       appState.busyMessage = null;
       appState.pinVisible = false;
+      appState.chartPoints = [];
+      appState.chartPaused = false;
       const daysEl = ev.screen.elements.find((e) => e.kind === 'input' && e.inputType === 'days');
       if (daysEl && daysEl.kind === 'input') {
         appState.daysDraft = /^[01]{7}$/.test(daysEl.value || '') ? daysEl.value! : '0000000';
       }
       appState.screen = ev.screen;
       render();
+      break;
+    }
+    case 'val': {
+      if (!appState.screen) break;
+      const infoEl = appState.screen.elements.find((e) => e.kind === 'info' && e.id === ev.id);
+      if (infoEl && infoEl.kind === 'info') {
+        infoEl.value = ev.value;
+      }
+      const domVal = document.querySelector<HTMLElement>(`[data-info-id="${CSS.escape(ev.id)}"]`);
+      if (domVal) {
+        domVal.textContent = ev.value;
+      }
+      break;
+    }
+    case 'pt': {
+      if (!appState.screen || appState.chartPaused) break;
+      const chartEl = appState.screen.elements.find((e) => e.kind === 'chart');
+      if (!chartEl || chartEl.kind !== 'chart') break;
+      appState.chartPoints.push(ev.value);
+      if (appState.chartPoints.length > chartEl.points) {
+        appState.chartPoints.splice(0, appState.chartPoints.length - chartEl.points);
+      }
+      updateLiveChartDom(chartEl);
       break;
     }
   }
@@ -382,7 +411,7 @@ function renderConnectView(): string {
         </div>
 
         <p class="text-center text-xs text-slate-400 dark:text-slate-500">
-          Works offline · Supports ESP32 (NUS) &amp; JDY-23 BLE 5.0
+          Works offline · ESP32 (NUS) &amp; JDY-23 BLE 5.0 · ${APP_VERSION}
         </p>
       </div>
     </div>`;
@@ -574,6 +603,182 @@ function renderInputForm(input: InputElement): string {
     </form>`;
 }
 
+function formatChartNum(v: number): string {
+  if (Math.abs(v) >= 100) return v.toFixed(0);
+  if (Math.abs(v) >= 10) return v.toFixed(1);
+  return v.toFixed(2);
+}
+
+function buildChartSvgInner(chart: ChartElement, pts: number[]): {
+  svgInner: string;
+  curText: string;
+  minText: string;
+  avgText: string;
+  maxText: string;
+  countText: string;
+} {
+  const unitSuffix = chart.unit ? ` ${chart.unit}` : '';
+  if (pts.length === 0) {
+    return {
+      svgInner: `<text x="180" y="78" text-anchor="middle" fill="currentColor" opacity="0.45" font-size="12">Waiting for live data…</text>`,
+      curText: `--${unitSuffix}`,
+      minText: '--',
+      avgText: '--',
+      maxText: '--',
+      countText: `0 / ${chart.points}`,
+    };
+  }
+
+  let dataMin = pts[0];
+  let dataMax = pts[0];
+  let sum = 0;
+  for (const p of pts) {
+    if (p < dataMin) dataMin = p;
+    if (p > dataMax) dataMax = p;
+    sum += p;
+  }
+  const avg = sum / pts.length;
+  const latest = pts[pts.length - 1];
+
+  let yMin = chart.min !== undefined ? chart.min : dataMin;
+  let yMax = chart.max !== undefined ? chart.max : dataMax;
+  if (chart.min === undefined && chart.max === undefined) {
+    const span = yMax - yMin;
+    const pad = span > 0.0001 ? span * 0.15 : Math.max(1, Math.abs(yMax) * 0.2);
+    yMin -= pad;
+    yMax += pad;
+  } else if (yMax <= yMin) {
+    yMax = yMin + 1;
+  }
+
+  const W = 360;
+  const H = 148;
+  const padL = 38;
+  const padR = 10;
+  const padT = 12;
+  const padB = 14;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const ySpan = yMax - yMin;
+
+  const mapY = (v: number): number => {
+    const clamped = Math.max(yMin, Math.min(yMax, v));
+    return padT + plotH - ((clamped - yMin) / ySpan) * plotH;
+  };
+  const denom = Math.max(1, chart.points - 1);
+  const startIdx = Math.max(0, chart.points - pts.length);
+  const coords = pts.map((v, i) => {
+    const x = padL + ((startIdx + i) / denom) * plotW;
+    const y = mapY(v);
+    return { x, y };
+  });
+
+  const linePoints = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+  const first = coords[0];
+  const last = coords[coords.length - 1];
+  const baselineY = (padT + plotH).toFixed(1);
+  const areaPoints = `${first.x.toFixed(1)},${baselineY} ${linePoints} ${last.x.toFixed(1)},${baselineY}`;
+
+  const yMid = (yMin + yMax) / 2;
+  const ticks = [
+    { val: yMax, y: padT },
+    { val: yMid, y: padT + plotH / 2 },
+    { val: yMin, y: padT + plotH },
+  ];
+
+  const gridSvg = ticks
+    .map(
+      (t) => `
+      <line x1="${padL}" y1="${t.y.toFixed(1)}" x2="${W - padR}" y2="${t.y.toFixed(1)}" stroke="currentColor" opacity="0.12" stroke-dasharray="3 3" />
+      <text x="${padL - 5}" y="${(t.y + 3.5).toFixed(1)}" text-anchor="end" fill="currentColor" opacity="0.5" font-size="10" font-family="ui-monospace, monospace">${escapeHtml(formatChartNum(t.val))}</text>`
+    )
+    .join('');
+
+  const svgInner = `
+    <defs>
+      <linearGradient id="liveChartGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.32" />
+        <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0.02" />
+      </linearGradient>
+    </defs>
+    ${gridSvg}
+    ${pts.length > 1 ? `<polygon points="${areaPoints}" fill="url(#liveChartGrad)" />` : ''}
+    ${pts.length > 1 ? `<polyline points="${linePoints}" fill="none" stroke="#0ea5e9" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />` : ''}
+    <circle cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="4" fill="#0ea5e9" stroke="#ffffff" stroke-width="1.8" />`;
+
+  return {
+    svgInner,
+    curText: `${formatChartNum(latest)}${unitSuffix}`,
+    minText: `${formatChartNum(dataMin)}${unitSuffix}`,
+    avgText: `${formatChartNum(avg)}${unitSuffix}`,
+    maxText: `${formatChartNum(dataMax)}${unitSuffix}`,
+    countText: `${pts.length} / ${chart.points}`,
+  };
+}
+
+function updateLiveChartDom(chart: ChartElement): void {
+  const data = buildChartSvgInner(chart, appState.chartPoints);
+  const svg = document.getElementById('liveChartSvg');
+  if (svg) svg.innerHTML = data.svgInner;
+  const cur = document.getElementById('chartCur');
+  if (cur) cur.textContent = data.curText;
+  const min = document.getElementById('chartMin');
+  if (min) min.textContent = data.minText;
+  const avg = document.getElementById('chartAvg');
+  if (avg) avg.textContent = data.avgText;
+  const max = document.getElementById('chartMax');
+  if (max) max.textContent = data.maxText;
+  const cnt = document.getElementById('chartCount');
+  if (cnt) cnt.textContent = data.countText;
+}
+
+function renderChartCard(chart: ChartElement): string {
+  const data = buildChartSvgInner(chart, appState.chartPoints);
+  return `
+    <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-4 space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full ${appState.chartPaused ? 'bg-amber-400' : 'bg-emerald-500 pulse-dot'} shrink-0"></span>
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 truncate">${escapeHtml(chart.title)}</span>
+          </div>
+          <div id="chartCur" class="text-2xl font-bold tabular-nums mt-0.5">${escapeHtml(data.curText)}</div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" data-action="toggle-chart-pause" class="px-2.5 py-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:border-sky-500 transition">
+            ${appState.chartPaused ? 'Resume' : 'Pause'}
+          </button>
+          <button type="button" data-action="clear-chart" class="px-2.5 py-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-500 hover:border-sky-500 transition">
+            Clear
+          </button>
+        </div>
+      </div>
+
+      <svg id="liveChartSvg" viewBox="0 0 360 148" class="w-full h-36 text-slate-700 dark:text-slate-200 overflow-visible" role="img" aria-label="${escapeHtml(chart.title)} live chart">
+        ${data.svgInner}
+      </svg>
+
+      <div class="grid grid-cols-4 gap-1.5 pt-1 border-t border-slate-200/70 dark:border-slate-800 text-center">
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-slate-400">Min</div>
+          <div id="chartMin" class="text-xs font-semibold tabular-nums">${escapeHtml(data.minText)}</div>
+        </div>
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-slate-400">Avg</div>
+          <div id="chartAvg" class="text-xs font-semibold tabular-nums">${escapeHtml(data.avgText)}</div>
+        </div>
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-slate-400">Max</div>
+          <div id="chartMax" class="text-xs font-semibold tabular-nums">${escapeHtml(data.maxText)}</div>
+        </div>
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-slate-400">Samples</div>
+          <div id="chartCount" class="text-xs font-semibold tabular-nums text-slate-500 dark:text-slate-400">${escapeHtml(data.countText)}</div>
+        </div>
+      </div>
+    </div>`;
+}
+
 function renderScreenContent(): string {
   if (appState.busyMessage) {
     return `
@@ -599,13 +804,13 @@ function renderScreenContent(): string {
   const otherEls = screen.elements.filter((e) => e.kind !== 'info');
 
   const infoGrid = infoEls.length
-    ? `<div class="grid ${infoEls.length === 1 ? 'grid-cols-1' : 'grid-cols-2'} gap-2.5">
+    ? `<div class="grid ${infoEls.length === 1 ? 'grid-cols-1' : infoEls.length === 3 ? 'grid-cols-3' : 'grid-cols-2'} gap-2.5">
         ${infoEls
           .map(
             (el) => `
           <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-3.5 py-2.5">
-            ${el.label ? `<div class="text-xs text-slate-500 dark:text-slate-400">${escapeHtml(el.label)}</div>` : ''}
-            <div class="text-sm font-semibold mt-0.5 truncate">${escapeHtml(el.value)}</div>
+            ${el.label ? `<div class="text-xs text-slate-500 dark:text-slate-400 truncate">${escapeHtml(el.label)}</div>` : ''}
+            <div ${el.id ? `data-info-id="${escapeHtml(el.id)}"` : ''} class="text-sm font-semibold mt-0.5 truncate tabular-nums">${escapeHtml(el.value)}</div>
           </div>`
           )
           .join('')}
@@ -621,6 +826,9 @@ function renderScreenContent(): string {
               <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 shrink-0">${escapeHtml(el.heading)}</span>
               <span class="h-px flex-1 bg-slate-200/80 dark:bg-slate-800"></span>
             </div>`;
+
+        case 'chart':
+          return renderChartCard(el);
 
         case 'hint':
           return `<p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed px-0.5">${escapeHtml(el.text)}</p>`;
@@ -863,6 +1071,18 @@ function bindEvents(root: HTMLElement): void {
           appState.logs = [];
           renderLogEntriesOnly();
           break;
+        case 'toggle-chart-pause':
+          appState.chartPaused = !appState.chartPaused;
+          render();
+          break;
+        case 'clear-chart': {
+          appState.chartPoints = [];
+          const chartEl = appState.screen?.elements.find((e) => e.kind === 'chart');
+          if (chartEl && chartEl.kind === 'chart') {
+            updateLiveChartDom(chartEl);
+          }
+          break;
+        }
         case 'dismiss-banner':
           appState.banner = null;
           render();
@@ -1153,8 +1373,24 @@ window.addEventListener('beforeinstallprompt', (ev) => {
 });
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  let reloadingForSwUpdate = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloadingForSwUpdate || appState.transport) return;
+    reloadingForSwUpdate = true;
+    window.location.reload();
+  });
+
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker
+      .register('./sw.js', { updateViaCache: 'none' })
+      .then((reg) => {
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            reg.update().catch(() => {});
+          }
+        });
+      })
+      .catch(() => {});
   });
 }
 

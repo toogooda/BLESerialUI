@@ -24,6 +24,8 @@ uint8_t schedDays     = BLESERIALUI_WEEKDAYS;
 char schedOpenTime[6] = "07:00";
 char schedCloseTime[6]= "22:00";
 char holidayDate[11]  = "2026-12-25";
+uint8_t motorPulseTicks = 0;
+bool gateOpenState = false;
 
 const char* const NIGHT_MODES[]  = { "Off", "Dusk to Dawn", "Scheduled" };
 const char* const FORCE_LEVELS[] = { "Low (Light gate)", "Medium (Standard)", "High (Heavy gate)" };
@@ -101,10 +103,70 @@ void menuGateSettings(BLESerialUI& uiRef) {
   });
 }
 
+void drawDiagnosticsScreen(BLESerialUI& uiRef) {
+  uiRef.beginScreen("Live Diagnostics", "b", "Streaming live telemetry");
+  uiRef.info ("Gate State", gateOpenState ? "Open" : "Closed", "state");
+  uiRef.info ("Battery",    "12.82 V", "bat");
+  uiRef.info ("Wi-Fi RSSI", WiFi.isConnected() ? "-54 dBm" : "Offline", "rssi");
+  uiRef.chart("Motor Current", "A", 0.0f, 10.0f, 50);
+  uiRef.item ("1", "Pulse Gate Motor", "Watch inrush & travel current live", nullptr, "accent");
+  uiRef.endScreen();
+}
+
+void screenDiagnostics(BLESerialUI& uiRef) {
+  drawDiagnosticsScreen(uiRef);
+  uiRef.liveLoop(
+    400,
+    [](BLESerialUI& u) {
+      static uint16_t step = 0;
+      step++;
+      float amps = 0.18f + 0.05f * sinf(step * 0.4f);
+      if (motorPulseTicks > 0) {
+        if (motorPulseTicks >= 9) {
+          amps = 7.2f; // Inrush spike
+        } else if (motorPulseTicks >= 3) {
+          amps = 3.4f + 0.35f * sinf(step * 0.9f); // Steady gate travel
+        } else {
+          amps = 1.3f; // Soft-stop ramp down
+        }
+        motorPulseTicks--;
+        if (motorPulseTicks == 0) {
+          gateOpenState = !gateOpenState;
+          u.updateValue("state", gateOpenState ? "Open" : "Closed");
+        }
+      }
+
+      char batBuf[16];
+      float volts = 12.84f - (amps * 0.09f);
+      dtostrf(volts, 0, 2, batBuf);
+      strcat(batBuf, " V");
+      u.updateValue("bat", batBuf);
+
+      if (WiFi.isConnected()) {
+        char rssiBuf[16];
+        snprintf(rssiBuf, sizeof(rssiBuf), "%d dBm", WiFi.RSSI());
+        u.updateValue("rssi", rssiBuf);
+      }
+
+      u.chartPoint(amps, 2);
+    },
+    [](BLESerialUI& u, const char* cmd) -> bool {
+      if (strcmp(cmd, "1") == 0) {
+        motorPulseTicks = 10;
+        u.updateValue("state", gateOpenState ? "Closing..." : "Opening...");
+        u.toast("Motor cycle started");
+        return true;
+      }
+      return !(strcmp(cmd, "b") == 0 || strcmp(cmd, "B") == 0);
+    },
+    drawDiagnosticsScreen
+  );
+}
+
 // --- Layer 1 (Root Menu) ---
 void menuMain(BLESerialUI& uiRef) {
   uiRef.menu("Gate Controller", [](BLESerialMenu& m) {
-    m.info("Status", "Closed");
+    m.info("Status", gateOpenState ? "Open" : "Closed");
     m.info("Wi-Fi",  WiFi.isConnected() ? wifiSsid : "Not connected");
     if (WiFi.isConnected()) {
       static char url[48];
@@ -112,8 +174,9 @@ void menuMain(BLESerialUI& uiRef) {
       m.link("Open Web Interface", url);
     }
     m.section("Configuration");
-    m.sub   ("Gate Settings", menuGateSettings, nullptr, "Auto-close, schedule, motor & PIN");
-    m.action("Wi-Fi Setup",   openWifiSetup,    nullptr, nullptr, "Scan & connect to Wi-Fi");
+    m.sub   ("Gate Settings",    menuGateSettings,  nullptr, "Auto-close, schedule, motor & PIN");
+    m.action("Wi-Fi Setup",      openWifiSetup,     nullptr, nullptr, "Scan & connect to Wi-Fi");
+    m.action("Live Diagnostics", screenDiagnostics, nullptr, nullptr, "Live telemetry & motor current chart");
     m.section("Quick Actions");
     m.action("Trigger Gate",  triggerGate,      "accent", nullptr, "Open / close cycle");
     m.action("Factory Reset", factoryReset,     "danger", "Reset all saved settings?", "Requires Admin PIN (4829)");

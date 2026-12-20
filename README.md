@@ -2,7 +2,10 @@
 
 **Modern, firmware-driven graphical setup UI over BLE UART for ESP32 & Arduino (JDY-23) — powered by a zero-install Web Bluetooth PWA.**
 
-Replace cryptic serial terminals with modern touch/mouse cards, toggles, pickers, masked password prompts, and Wi-Fi setup screens—while keeping **automatic plain-text fallback** for *Serial Bluetooth Terminal* and USB serial monitors.
+> **Live App (no install or setup required):** **[https://toogooda.github.io/BLESerialUI/](https://toogooda.github.io/BLESerialUI/)**  
+> Open in **Chrome** (Android) or **Edge / Chrome** (Windows) — includes an offline install option and a built-in Interactive Demo.
+
+Replace cryptic serial terminals with modern touch/mouse cards, toggles, pickers, PIN boxes, date/time/day schedules, live telemetry charts, and Wi-Fi setup screens—while keeping **automatic plain-text fallback** for *Serial Bluetooth Terminal* and USB serial monitors.
 
 ## Highlights
 - **Zero-Install Client (Windows & Android):** Static Web Bluetooth PWA hosted free on **GitHub Pages**. Share one QR code—runs in Chrome (Android) and Edge/Chrome (Windows), installs to Home Screen/Desktop with no app-store review or sideload warnings, and works **100% offline** once cached.
@@ -54,13 +57,16 @@ void menuMain(BLESerialUI& ui) {
 }
 ```
 
-## Quick Start — PWA (Local Dev)
+## Local PWA Development (Contributors Only)
+Customers and firmware users do **not** need Node.js or `npm` — just use the hosted app at **https://toogooda.github.io/BLESerialUI/**.
+
+If you want to edit and preview the PWA source code locally:
 ```powershell
 cd pwa
 npm install
 npm run dev
 ```
-Open the local URL in **Edge** or **Chrome** (includes a built-in **Demo Simulator** mode so you can test the full UI without hardware connected).
+Open `http://localhost:5173/` in **Edge** or **Chrome** (includes a built-in **Interactive Demo** mode so you can test the full UI without hardware connected).
 
 ## License
 Licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE).

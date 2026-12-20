@@ -162,6 +162,44 @@ describe('ProtocolParser', () => {
       expect(screens[4].screen.elements[0]).toMatchObject({ kind: 'input', inputType: 'days', value: '1111100' });
     }
   });
+
+  it('parses live info ids, chart declarations, @val, and @pt updates', () => {
+    const events: ProtocolEvent[] = [];
+    const parser = new ProtocolParser((ev) => events.push(ev));
+
+    parser.feed(
+      '@screen Live Diagnostics | back:b\n' +
+        '@info Battery | 12.8V | id:bat\n' +
+        '@chart Motor Current | unit:A | min:0 | max:10 | points:50\n' +
+        '@end\n' +
+        '@val bat | 12.6V\n' +
+        '@pt 3.45\n' +
+        '@pt 7.20\n'
+    );
+
+    const screenEv = events.find((e) => e.type === 'screen');
+    expect(screenEv && screenEv.type === 'screen').toBe(true);
+    if (screenEv && screenEv.type === 'screen') {
+      expect(screenEv.screen.elements[0]).toEqual({
+        kind: 'info',
+        label: 'Battery',
+        value: '12.8V',
+        id: 'bat',
+      });
+      expect(screenEv.screen.elements[1]).toEqual({
+        kind: 'chart',
+        title: 'Motor Current',
+        unit: 'A',
+        min: 0,
+        max: 10,
+        points: 50,
+      });
+    }
+
+    expect(events.some((e) => e.type === 'val' && e.id === 'bat' && e.value === '12.6V')).toBe(true);
+    const pts = events.filter((e) => e.type === 'pt').map((e) => (e.type === 'pt' ? e.value : 0));
+    expect(pts).toEqual([3.45, 7.2]);
+  });
 });
 
 describe('chunkBytes', () => {

@@ -13,8 +13,8 @@ void BLESerialMenu::section(const char* heading) {
   _ui.section(heading);
 }
 
-void BLESerialMenu::info(const char* label, const char* value) {
-  _ui.info(label, value);
+void BLESerialMenu::info(const char* label, const char* value, const char* id) {
+  _ui.info(label, value, id);
 }
 
 void BLESerialMenu::hint(const char* text) {
@@ -23,6 +23,10 @@ void BLESerialMenu::hint(const char* text) {
 
 void BLESerialMenu::link(const char* label, const char* url) {
   _ui.link(label, url);
+}
+
+void BLESerialMenu::chart(const char* title, const char* unit, float minVal, float maxVal, uint16_t maxPoints) {
+  _ui.chart(title, unit, minVal, maxVal, maxPoints);
 }
 
 bool BLESerialMenu::addEntry(const Entry& e, uint8_t& outTokenIndex) {
@@ -676,12 +680,16 @@ void BLESerialUI::section(const char* heading) {
   }
 }
 
-void BLESerialUI::info(const char* label, const char* value) {
+void BLESerialUI::info(const char* label, const char* value, const char* id) {
   if (_richMode) {
     txF(F("@info "));
     txEscaped(label ? label : "");
     txF(F(" | "));
     txEscaped(value ? value : "");
+    if (id && *id) {
+      txF(F(" | id:"));
+      txEscaped(id);
+    }
     txChar('\n');
   } else {
     if (label && *label) {
@@ -717,6 +725,43 @@ void BLESerialUI::link(const char* label, const char* url) {
       txF(F(": "));
     }
     txLine(url);
+  }
+}
+
+void BLESerialUI::chart(const char* title, const char* unit, float minVal, float maxVal, uint16_t maxPoints) {
+  if (_richMode) {
+    txF(F("@chart "));
+    txEscaped(title ? title : "Live Chart");
+    if (unit && *unit) {
+      txF(F(" | unit:"));
+      txEscaped(unit);
+    }
+    char numBuf[16];
+    if (!isnan(minVal)) {
+      dtostrf(minVal, 0, 2, numBuf);
+      txF(F(" | min:"));
+      txStr(numBuf);
+    }
+    if (!isnan(maxVal)) {
+      dtostrf(maxVal, 0, 2, numBuf);
+      txF(F(" | max:"));
+      txStr(numBuf);
+    }
+    if (maxPoints > 0) {
+      snprintf(numBuf, sizeof(numBuf), "%u", static_cast<unsigned>(maxPoints));
+      txF(F(" | points:"));
+      txStr(numBuf);
+    }
+    txChar('\n');
+  } else {
+    txF(F("[Chart] "));
+    txStr(title ? title : "Live Chart");
+    if (unit && *unit) {
+      txF(F(" ("));
+      txStr(unit);
+      txChar(')');
+    }
+    txChar('\n');
   }
 }
 
@@ -1070,6 +1115,107 @@ void BLESerialUI::error(const char* message) {
   else txStr(message);
   txChar('\n');
   txFlush();
+}
+
+void BLESerialUI::updateValue(const char* id, const char* value) {
+  if (!id || !*id) return;
+  if (_richMode) {
+    txF(F("@val "));
+    txEscaped(id);
+    txF(F(" | "));
+    txEscaped(value ? value : "");
+    txChar('\n');
+  } else {
+    txStr(id);
+    txF(F(": "));
+    txLine(value ? value : "");
+  }
+  txFlush();
+}
+
+void BLESerialUI::chartPoint(float value, uint8_t decimals) {
+  char numBuf[16];
+  dtostrf(value, 0, decimals, numBuf);
+  if (_richMode) {
+    txF(F("@pt "));
+    txStr(numBuf);
+    txChar('\n');
+  } else {
+    txF(F("> "));
+    txLine(numBuf);
+  }
+  txFlush();
+}
+
+void BLESerialUI::liveLoop(uint32_t intervalMs,
+                           BLESerialLiveTickFn onTick,
+                           BLESerialLiveCmdFn onCommand,
+                           BLESerialMenuFn onRedraw) {
+  if (intervalMs < 50) intervalMs = 50;
+
+  char line[BLESERIALUI_LINE_BUF];
+  size_t pos = 0;
+  bool sawByte = false;
+  unsigned long lastRxMs = 0;
+  unsigned long lastTickMs = 0;
+
+  while (_transport.isConnected()) {
+    unsigned long now = millis();
+
+    if (onTick && (lastTickMs == 0 || (now - lastTickMs >= intervalMs))) {
+      lastTickMs = now;
+      onTick(*this);
+    }
+
+    bool lineReady = false;
+    while (_transport.available() > 0) {
+      int ch = _transport.readByte();
+      if (ch < 0) break;
+      lastRxMs = millis();
+      sawByte = true;
+      if (ch == '\r') continue;
+      if (ch == 0x1B) {
+        return;
+      }
+      if (ch == '\n') {
+        line[pos] = '\0';
+        pos = 0;
+        sawByte = false;
+        lineReady = true;
+        break;
+      }
+      if (pos + 1 < sizeof(line)) {
+        line[pos++] = static_cast<char>(ch);
+      }
+    }
+
+    if (!lineReady && sawByte && !_richMode && (millis() - lastRxMs >= 250)) {
+      line[pos] = '\0';
+      pos = 0;
+      sawByte = false;
+      lineReady = true;
+    }
+
+    if (lineReady) {
+      trimLine(line);
+      if (isHandshakeCommand(line)) {
+        if (onRedraw) onRedraw(*this);
+        continue;
+      }
+      if (line[0] == '\0' || strcmp(line, "@back") == 0) {
+        return;
+      }
+      if (onCommand) {
+        if (!onCommand(*this, line)) return;
+      } else if (strcmp(line, "b") == 0 || strcmp(line, "B") == 0) {
+        return;
+      }
+    }
+
+    _transport.poll();
+    delay(15);
+  }
+  _richMode = false;
 }
 
 // ============================================================================

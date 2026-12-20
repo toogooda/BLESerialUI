@@ -2,6 +2,7 @@
 #define BLESERIALUI_H
 
 #include <Arduino.h>
+#include <math.h>
 #include <stdint.h>
 #include <stddef.h>
 #include "transports/IBLESerialTransport.h"
@@ -50,6 +51,8 @@ typedef void (*BLESerialMenuBuilder)(BLESerialMenu& menu);
 typedef void (*BLESerialActionFn)(BLESerialUI& ui);
 typedef void (*BLESerialSimpleActionFn)();
 typedef void (*BLESerialSettingChangedFn)();
+typedef void (*BLESerialLiveTickFn)(BLESerialUI& ui);
+typedef bool (*BLESerialLiveCmdFn)(BLESerialUI& ui, const char* cmd);
 
 enum class BLESerialReadResult : uint8_t {
   Ok = 0,
@@ -67,9 +70,11 @@ public:
 
   // Read-only elements
   void section(const char* heading);
-  void info(const char* label, const char* value);
+  void info(const char* label, const char* value, const char* id = nullptr);
   void hint(const char* text);
   void link(const char* label, const char* url);
+  void chart(const char* title, const char* unit = nullptr,
+             float minVal = NAN, float maxVal = NAN, uint16_t maxPoints = 60);
 
   // Interactive items (auto-numbered 1, 2, 3...)
   void sub(const char* label, BLESerialMenuFn childMenu,
@@ -201,9 +206,11 @@ public:
   void beginWifi(const char* title, const char* backToken = "b", const char* currentSsid = nullptr);
 
   void section(const char* heading);
-  void info(const char* label, const char* value);
+  void info(const char* label, const char* value, const char* id = nullptr);
   void hint(const char* text);
   void link(const char* label, const char* url);
+  void chart(const char* title, const char* unit = nullptr,
+             float minVal = NAN, float maxVal = NAN, uint16_t maxPoints = 60);
 
   void item(const char* token, const char* label,
             const char* subtext = nullptr, const char* badge = nullptr,
@@ -224,10 +231,20 @@ public:
   void wifiAp(int index, const char* ssid, int rssi, bool secured);
   void endScreen();
 
-  // Transient feedback (outside @screen...@end)
+  // Transient feedback & live streaming (outside @screen...@end)
   void busy(const char* message);
   void toast(const char* message);
   void error(const char* message);
+  void updateValue(const char* id, const char* value);
+  void chartPoint(float value, uint8_t decimals = 2);
+
+  // Non-blocking live screen loop: calls onTick every intervalMs while handling taps & Back ('b').
+  // onCommand returns true to stay on the live screen or false to exit.
+  // Optional onRedraw is invoked if a late "@UI 1" upgrade arrives during the live loop.
+  void liveLoop(uint32_t intervalMs,
+                BLESerialLiveTickFn onTick,
+                BLESerialLiveCmdFn onCommand = nullptr,
+                BLESerialMenuFn onRedraw = nullptr);
 
   // --- Standalone prompt helpers (work identically in Rich & Text modes) ---
   bool promptText(const char* title, const char* hintText, char* buf, size_t bufSize, uint8_t minLen = 0);
