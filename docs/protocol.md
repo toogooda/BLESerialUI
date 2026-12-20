@@ -44,8 +44,8 @@ Screens are buffered by the client and replace the active view cleanly upon rece
 | `@item` | `@item <token> \| <Label> [\| <Subtext>] [\| badge:<text>] [\| style:accent\|danger] [\| confirm:<Msg>]` | Action or submenu card. Sends `<token>\n`. |
 | `@toggle` | `@toggle <token> \| <Label> \| <0\|1> [\| <Subtext>]` | On/off switch card. Sends `<token>\n`. |
 | `@pick` | `@pick <token> \| <Label> [\| selected]` | Single-choice radio row. Sends `<token>\n`. |
-| `@input` | `@input text\|number\|password\|pin\|date\|time\|days [\| value:<cur>] [\| len:<n>] [\| min:<n>] [\| max:<n>] [\| step:<n>] [\| unit:<str>] [\| minlen:<n>] [\| maxlen:<n>] [\| placeholder:<str>]` | Validated input field. Submitting sends `<rawValue>\n`. |
-| `@field` | `@field <id> \| <Label> \| text\|password\|number\|toggle\|pin\|date\|time\|days [\| value:<cur>] [\| len:<n>] [\| min:<n>] [\| max:<n>] [\| step:<n>] [\| unit:<str>] [\| minlen:<n>] [\| maxlen:<n>] [\| placeholder:<str>]` | Named field inside a `@form` container. All fields submit together via `@set` + `@save`. |
+| `@input` | `@input text\|number\|password\|pin\|date\|time\|days\|ip [\| value:<cur>] [\| len:<n>] [\| min:<n>] [\| max:<n>] [\| step:<n>] [\| unit:<str>] [\| minlen:<n>] [\| maxlen:<n>] [\| placeholder:<str>]` | Validated input field. Submitting sends `<rawValue>\n`. |
+| `@field` | `@field <id> \| <Label> \| text\|password\|number\|toggle\|pin\|date\|time\|days\|ip [\| value:<cur>] [\| len:<n>] [\| min:<n>] [\| max:<n>] [\| step:<n>] [\| unit:<str>] [\| minlen:<n>] [\| maxlen:<n>] [\| placeholder:<str>]` | Named field inside a `@form` container. All fields submit together via `@set` + `@save`. |
 | `@ap` | `@ap <token> \| <SSID> \| rssi:<dBm> \| sec:open\|wpa` | Wi-Fi access point row with signal bars & lock icon. Sends `<token>\n`. |
 
 #### Specialized `@input` Types
@@ -53,6 +53,7 @@ Screens are buffered by the client and replace the active view cleanly upon rece
 - **`date`:** Native date picker (`value:YYYY-MM-DD`, optional `min`/`max`). Sends `YYYY-MM-DD\n`.
 - **`time`:** Native time picker (`value:HH:MM`). Sends `HH:MM\n`.
 - **`days`:** 7-pill Mon–Sun multi-select bar + presets (`value:1111100`, 7 bits Mon→Sun). Sends 7-bit string e.g. `1111100\n`.
+- **`ip`:** 4-octet IPv4 address input (`0–255` per box, auto-advance on `.` or 3 digits, full IP paste). Sends dotted IPv4 string e.g. `192.168.1.50\n`.
 
 ### Transient Feedback & Live Streaming (Sent Anytime Outside `@screen`…`@end`)
 - `@busy <Message>` — Loading spinner overlay (cleared automatically by the next screen or banner).

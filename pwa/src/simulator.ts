@@ -72,6 +72,7 @@ export class DemoTransport implements SerialTransport {
     adminPin: '4829',
     safetyBeam: true,
     pendingWifiSsid: '',
+    brokerIp: '192.168.1.50',
     brokerUser: 'admin',
     brokerPass: 'secret123',
     brokerPort: 1883,
@@ -158,6 +159,7 @@ export class DemoTransport implements SerialTransport {
             this.formPending[id] = val;
           }
         } else if (trimmed === '@save') {
+          if (this.formPending['0']) this.state.brokerIp = this.formPending['0'];
           if (this.formPending['1']) this.state.brokerUser = this.formPending['1'];
           if (this.formPending['2']) this.state.brokerPass = this.formPending['2'];
           if (this.formPending['3']) this.state.brokerPort = Number(this.formPending['3']) || 1883;
@@ -493,6 +495,7 @@ export class DemoTransport implements SerialTransport {
         this.emitScreen([
           '@form Quick Setup | back:b | sub:Edit fields & tap Save | submit:Save All',
           '@section Account',
+          `@field 0 | Server IP | ip | value:${this.state.brokerIp}`,
           `@field 1 | Username | text | value:${this.state.brokerUser} | minlen:1 | maxlen:30`,
           '@field 2 | Password | password | maxlen:30 | placeholder:Leave blank to keep current',
           `@field 3 | Port | number | value:${this.state.brokerPort} | min:1 | max:65535 | step:1`,

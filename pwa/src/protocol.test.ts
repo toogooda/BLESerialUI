@@ -215,6 +215,7 @@ describe('ProtocolParser', () => {
         '@field 6 | Start Date | date | value:2026-12-25 | min:2026-01-01\n' +
         '@field 7 | Start Time | time | value:07:30\n' +
         '@field 8 | Active Days | days | value:1111100\n' +
+        '@field 9 | Broker IP | ip | value:192.168.68.54\n' +
         '@end\n'
     );
 
@@ -226,7 +227,7 @@ describe('ProtocolParser', () => {
       expect(screenEv.screen.subtitle).toBe('Broker login');
       expect(screenEv.screen.submitLabel).toBe('Save Login');
       expect(screenEv.screen.backToken).toBe('b');
-      expect(screenEv.screen.elements).toHaveLength(8);
+      expect(screenEv.screen.elements).toHaveLength(9);
       expect(screenEv.screen.elements[0]).toMatchObject({ kind: 'field', id: '1', fieldType: 'text', value: 'admin', maxlen: 30 });
       expect(screenEv.screen.elements[1]).toMatchObject({ kind: 'field', id: '2', fieldType: 'password', placeholder: 'Leave blank to keep' });
       expect(screenEv.screen.elements[2]).toMatchObject({ kind: 'field', id: '3', fieldType: 'number', value: '1883', min: 1, max: 65535 });
@@ -235,6 +236,7 @@ describe('ProtocolParser', () => {
       expect(screenEv.screen.elements[5]).toMatchObject({ kind: 'field', id: '6', fieldType: 'date', value: '2026-12-25', minDate: '2026-01-01' });
       expect(screenEv.screen.elements[6]).toMatchObject({ kind: 'field', id: '7', fieldType: 'time', value: '07:30' });
       expect(screenEv.screen.elements[7]).toMatchObject({ kind: 'field', id: '8', fieldType: 'days', value: '1111100' });
+      expect(screenEv.screen.elements[8]).toMatchObject({ kind: 'field', id: '9', fieldType: 'ip', value: '192.168.68.54' });
     }
   });
 });
