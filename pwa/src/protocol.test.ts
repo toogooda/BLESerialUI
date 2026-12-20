@@ -200,6 +200,43 @@ describe('ProtocolParser', () => {
     const pts = events.filter((e) => e.type === 'pt').map((e) => (e.type === 'pt' ? e.value : 0));
     expect(pts).toEqual([3.45, 7.2]);
   });
+
+  it('parses @form containers with all 8 field types', () => {
+    const events: ProtocolEvent[] = [];
+    const parser = new ProtocolParser((ev) => events.push(ev));
+
+    parser.feed(
+      '@form MQTT Credentials | back:b | sub:Broker login | submit:Save Login\n' +
+        '@field 1 | Username | text | value:admin | maxlen:30\n' +
+        '@field 2 | Password | password | maxlen:30 | placeholder:Leave blank to keep\n' +
+        '@field 3 | Port | number | value:1883 | min:1 | max:65535 | step:1\n' +
+        '@field 4 | Enabled | toggle | value:1\n' +
+        '@field 5 | PIN | pin | value:4829 | len:4\n' +
+        '@field 6 | Start Date | date | value:2026-12-25 | min:2026-01-01\n' +
+        '@field 7 | Start Time | time | value:07:30\n' +
+        '@field 8 | Active Days | days | value:1111100\n' +
+        '@end\n'
+    );
+
+    const screenEv = events.find((e) => e.type === 'screen');
+    expect(screenEv && screenEv.type === 'screen').toBe(true);
+    if (screenEv && screenEv.type === 'screen') {
+      expect(screenEv.screen.kind).toBe('form');
+      expect(screenEv.screen.title).toBe('MQTT Credentials');
+      expect(screenEv.screen.subtitle).toBe('Broker login');
+      expect(screenEv.screen.submitLabel).toBe('Save Login');
+      expect(screenEv.screen.backToken).toBe('b');
+      expect(screenEv.screen.elements).toHaveLength(8);
+      expect(screenEv.screen.elements[0]).toMatchObject({ kind: 'field', id: '1', fieldType: 'text', value: 'admin', maxlen: 30 });
+      expect(screenEv.screen.elements[1]).toMatchObject({ kind: 'field', id: '2', fieldType: 'password', placeholder: 'Leave blank to keep' });
+      expect(screenEv.screen.elements[2]).toMatchObject({ kind: 'field', id: '3', fieldType: 'number', value: '1883', min: 1, max: 65535 });
+      expect(screenEv.screen.elements[3]).toMatchObject({ kind: 'field', id: '4', fieldType: 'toggle', value: '1' });
+      expect(screenEv.screen.elements[4]).toMatchObject({ kind: 'field', id: '5', fieldType: 'pin', value: '4829', len: 4 });
+      expect(screenEv.screen.elements[5]).toMatchObject({ kind: 'field', id: '6', fieldType: 'date', value: '2026-12-25', minDate: '2026-01-01' });
+      expect(screenEv.screen.elements[6]).toMatchObject({ kind: 'field', id: '7', fieldType: 'time', value: '07:30' });
+      expect(screenEv.screen.elements[7]).toMatchObject({ kind: 'field', id: '8', fieldType: 'days', value: '1111100' });
+    }
+  });
 });
 
 describe('chunkBytes', () => {

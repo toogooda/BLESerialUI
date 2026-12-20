@@ -1,4 +1,4 @@
-export type ScreenKind = 'screen' | 'prompt' | 'wifi';
+export type ScreenKind = 'screen' | 'prompt' | 'form' | 'wifi';
 
 export interface SectionElement {
   kind: 'section';
@@ -73,6 +73,26 @@ export interface InputElement {
   placeholder?: string;
 }
 
+export type FieldType = 'text' | 'number' | 'password' | 'toggle' | 'pin' | 'date' | 'time' | 'days';
+
+export interface FieldElement {
+  kind: 'field';
+  id: string;
+  label: string;
+  fieldType: FieldType;
+  value?: string;
+  len?: number;
+  min?: number;
+  max?: number;
+  minDate?: string;
+  maxDate?: string;
+  step?: number;
+  unit?: string;
+  minlen?: number;
+  maxlen?: number;
+  placeholder?: string;
+}
+
 export interface ApElement {
   kind: 'ap';
   token: string;
@@ -91,6 +111,7 @@ export type ScreenElement =
   | ToggleElement
   | PickElement
   | InputElement
+  | FieldElement
   | ApElement;
 
 export interface UiScreen {
@@ -98,6 +119,7 @@ export interface UiScreen {
   title: string;
   backToken?: string; // undefined = no back button; "" = prompt empty-line cancel; "b" = send "b\n"
   subtitle?: string;
+  submitLabel?: string;
   currentSsid?: string;
   elements: ScreenElement[];
 }
@@ -220,16 +242,19 @@ export class ProtocolParser {
     switch (tag) {
       case '@screen':
       case '@prompt':
+      case '@form':
       case '@wifi': {
         const parts = splitFields(rest);
-        const title = parts[0] || (tag === '@wifi' ? 'Wi-Fi Setup' : 'Menu');
+        const title = parts[0] || (tag === '@wifi' ? 'Wi-Fi Setup' : tag === '@form' ? 'Settings' : 'Menu');
         const { mods } = parseModifiers(parts, 1);
-        const kind: ScreenKind = tag === '@prompt' ? 'prompt' : tag === '@wifi' ? 'wifi' : 'screen';
+        const kind: ScreenKind =
+          tag === '@prompt' ? 'prompt' : tag === '@form' ? 'form' : tag === '@wifi' ? 'wifi' : 'screen';
         this.draft = {
           kind,
           title,
-          backToken: 'back' in mods ? mods.back : (kind === 'prompt' ? '' : undefined),
+          backToken: 'back' in mods ? mods.back : (kind === 'prompt' ? '' : kind === 'form' ? 'b' : undefined),
           subtitle: mods.sub,
+          submitLabel: mods.submit || undefined,
           currentSsid: mods.current,
           elements: [],
         };
@@ -394,6 +419,36 @@ export class ProtocolParser {
           max: inputType === 'date' ? undefined : toOptionalNum(mods.max),
           minDate: inputType === 'date' ? mods.min : undefined,
           maxDate: inputType === 'date' ? mods.max : undefined,
+          step: toOptionalNum(mods.step),
+          unit: mods.unit,
+          minlen: toOptionalNum(mods.minlen),
+          maxlen: toOptionalNum(mods.maxlen),
+          placeholder: mods.placeholder,
+        });
+        break;
+      }
+
+      case '@field': {
+        if (!this.draft) break;
+        const parts = splitFields(rest);
+        if (parts.length < 3) break;
+        const rawType = (parts[2] || 'text').toLowerCase();
+        const validTypes: readonly FieldType[] = ['text', 'number', 'password', 'toggle', 'pin', 'date', 'time', 'days'];
+        const fieldType: FieldType = (validTypes as readonly string[]).includes(rawType)
+          ? (rawType as FieldType)
+          : 'text';
+        const { mods } = parseModifiers(parts, 3);
+        this.draft.elements.push({
+          kind: 'field',
+          id: parts[0],
+          label: parts[1],
+          fieldType,
+          value: mods.value,
+          len: toOptionalNum(mods.len),
+          min: fieldType === 'date' ? undefined : toOptionalNum(mods.min),
+          max: fieldType === 'date' ? undefined : toOptionalNum(mods.max),
+          minDate: fieldType === 'date' ? mods.min : undefined,
+          maxDate: fieldType === 'date' ? mods.max : undefined,
           step: toOptionalNum(mods.step),
           unit: mods.unit,
           minlen: toOptionalNum(mods.minlen),

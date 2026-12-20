@@ -28,6 +28,7 @@ Screens are buffered by the client and replace the active view cleanly upon rece
 | :--- | :--- | :--- |
 | `@screen` | `@screen <Title> [\| back:<token>] [\| sub:<subtitle>]` | General menu, status view, or list picker. |
 | `@prompt` | `@prompt <Title> [\| back:<token>]` | Single-value input screen (text, number, password). |
+| `@form` | `@form <Title> [\| back:<token>] [\| sub:<subtitle>] [\| submit:<SaveLabel>]` | Multi-field form screen with a single Save button. |
 | `@wifi` | `@wifi <Title> [\| back:<token>] [\| current:<ssid>]` | Dedicated Wi-Fi scan & AP selection screen. |
 | `@end` | `@end` | Commits and renders the buffered screen. |
 
@@ -44,6 +45,7 @@ Screens are buffered by the client and replace the active view cleanly upon rece
 | `@toggle` | `@toggle <token> \| <Label> \| <0\|1> [\| <Subtext>]` | On/off switch card. Sends `<token>\n`. |
 | `@pick` | `@pick <token> \| <Label> [\| selected]` | Single-choice radio row. Sends `<token>\n`. |
 | `@input` | `@input text\|number\|password\|pin\|date\|time\|days [\| value:<cur>] [\| len:<n>] [\| min:<n>] [\| max:<n>] [\| step:<n>] [\| unit:<str>] [\| minlen:<n>] [\| maxlen:<n>] [\| placeholder:<str>]` | Validated input field. Submitting sends `<rawValue>\n`. |
+| `@field` | `@field <id> \| <Label> \| text\|password\|number\|toggle\|pin\|date\|time\|days [\| value:<cur>] [\| len:<n>] [\| min:<n>] [\| max:<n>] [\| step:<n>] [\| unit:<str>] [\| minlen:<n>] [\| maxlen:<n>] [\| placeholder:<str>]` | Named field inside a `@form` container. All fields submit together via `@set` + `@save`. |
 | `@ap` | `@ap <token> \| <SSID> \| rssi:<dBm> \| sec:open\|wpa` | Wi-Fi access point row with signal bars & lock icon. Sends `<token>\n`. |
 
 #### Specialized `@input` Types
@@ -66,3 +68,5 @@ Screens are buffered by the client and replace the active view cleanly upon rece
 - **Back on `@screen` / `@wifi`:** `<backToken>\n` (default `b\n`)
 - **Prompt submit:** `<rawValue>\n` (single line; `\r`/`\n` stripped)
 - **Prompt cancel/back:** empty line `\n` (or `<backToken>\n` if explicitly specified)
+- **Form submit:** one `@set <id> | <value>\n` line per field (escaped `\|` for literal pipes), followed by `@save\n`
+- **Form cancel/back:** `<backToken>\n` (default `b\n`)

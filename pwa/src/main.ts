@@ -7,6 +7,7 @@ import {
 import {
   ProtocolParser,
   type ChartElement,
+  type FieldElement,
   type InputElement,
   type ItemElement,
   type ProtocolEvent,
@@ -25,7 +26,7 @@ interface LogEntry {
   time: string;
 }
 
-const APP_VERSION = 'v1.2.3';
+const APP_VERSION = 'v1.3.0';
 const urlParams = new URLSearchParams(window.location.search);
 const qrPrefix = urlParams.get('prefix')?.trim() || '';
 const qrTitle = urlParams.get('title')?.trim() || 'BLESerialUI';
@@ -44,6 +45,7 @@ const appState = {
   pendingTimer: 0 as number,
   pinVisible: false,
   daysDraft: '1111100',
+  formDraft: {} as Record<string, string>,
   chartPoints: [] as number[],
   chartPaused: false,
   historyDepth: 0,
@@ -216,6 +218,23 @@ const parser = new ProtocolParser((ev: ProtocolEvent) => {
       const daysEl = ev.screen.elements.find((e) => e.kind === 'input' && e.inputType === 'days');
       if (daysEl && daysEl.kind === 'input') {
         appState.daysDraft = /^[01]{7}$/.test(daysEl.value || '') ? daysEl.value! : '0000000';
+      }
+      if (ev.screen.kind === 'form') {
+        const draft: Record<string, string> = {};
+        for (const el of ev.screen.elements) {
+          if (el.kind === 'field') {
+            if (el.fieldType === 'toggle') {
+              draft[el.id] = el.value === '1' || el.value === 'true' ? '1' : '0';
+            } else if (el.fieldType === 'days') {
+              draft[el.id] = /^[01]{7}$/.test(el.value || '') ? el.value! : '0000000';
+            } else {
+              draft[el.id] = el.value ?? '';
+            }
+          }
+        }
+        appState.formDraft = draft;
+      } else {
+        appState.formDraft = {};
       }
       const prevTitle = appState.screen?.title;
       const prevKind = appState.screen?.kind;
@@ -874,6 +893,151 @@ function renderChartCard(chart: ChartElement): string {
     </div>`;
 }
 
+function escapeWireValue(v: string): string {
+  return v.replace(/[\r\n]/g, '').replace(/\|/g, '\\|');
+}
+
+function renderFormField(field: FieldElement): string {
+  const fid = escapeHtml(field.id);
+  const label = escapeHtml(field.label);
+  const draftVal = appState.formDraft[field.id] ?? field.value ?? '';
+  const val = escapeHtml(draftVal);
+
+  if (field.fieldType === 'toggle') {
+    const checked = draftVal === '1' || draftVal === 'true';
+    return `
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-4 py-3 flex items-center justify-between gap-3">
+        <span class="text-sm font-semibold truncate">${label}</span>
+        <button type="button" data-form-toggle="${fid}" aria-pressed="${checked ? 'true' : 'false'}"
+          class="w-12 h-6.5 rounded-full p-0.5 transition-all duration-150 shrink-0 flex items-center ${checked ? 'justify-end bg-sky-500' : 'justify-start bg-slate-300 dark:bg-slate-700'}">
+          <div class="w-5.5 h-5.5 rounded-full bg-white shadow"></div>
+        </button>
+      </div>`;
+  }
+
+  if (field.fieldType === 'days') {
+    const letters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    const fullNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const bits = /^[01]{7}$/.test(draftVal) ? draftVal : '0000000';
+    return `
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3.5 space-y-2.5" data-form-days-box="${fid}">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-slate-600 dark:text-slate-300">${label}</span>
+          <span data-form-days-summary="${fid}" class="text-[11px] text-slate-400">${escapeHtml(formatDaysSummary(bits))}</span>
+        </div>
+        <div class="grid grid-cols-7 gap-1.5">
+          ${letters
+            .map((ch, i) => {
+              const active = bits[i] === '1';
+              return `
+                <button type="button" data-form-day-field="${fid}" data-form-day-idx="${i}" title="${fullNames[i]}"
+                  class="aspect-square rounded-full text-xs font-bold flex items-center justify-center border transition active:scale-90 ${
+                    active
+                      ? 'bg-sky-500 border-sky-500 text-white shadow-sm shadow-sky-500/25'
+                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-500'
+                  }">
+                  ${ch}
+                </button>`;
+            })
+            .join('')}
+        </div>
+      </div>`;
+  }
+
+  if (field.fieldType === 'number') {
+    const step = field.step ?? 1;
+    const initialNum = draftVal !== '' ? draftVal : String(field.min ?? 0);
+    return `
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-3.5 py-2.5 space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <label for="fld_${fid}" class="text-xs font-semibold text-slate-600 dark:text-slate-300">${label}</label>
+          ${field.unit ? `<span class="text-[11px] font-medium text-slate-400">${escapeHtml(field.unit)}</span>` : ''}
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <button type="button" data-form-step-field="${fid}" data-form-step="${-step}" class="w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base font-semibold hover:border-sky-500 active:scale-95 transition shrink-0">−</button>
+          <input id="fld_${fid}" data-form-field="${fid}" type="number" step="${step}"
+            ${field.min !== undefined ? `min="${field.min}"` : ''}
+            ${field.max !== undefined ? `max="${field.max}"` : ''}
+            value="${escapeHtml(initialNum)}"
+            class="flex-1 min-w-0 text-center text-lg font-bold bg-transparent outline-none tabular-nums" />
+          <button type="button" data-form-step-field="${fid}" data-form-step="${step}" class="w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base font-semibold hover:border-sky-500 active:scale-95 transition shrink-0">+</button>
+        </div>
+      </div>`;
+  }
+
+  if (field.fieldType === 'date') {
+    return `
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 focus-within:border-sky-500 px-3.5 py-2.5 space-y-1 transition">
+        <label for="fld_${fid}" class="block text-xs font-semibold text-slate-600 dark:text-slate-300">${label}</label>
+        <input id="fld_${fid}" data-form-field="${fid}" type="date" value="${val}"
+          ${field.minDate ? `min="${escapeHtml(field.minDate)}"` : ''}
+          ${field.maxDate ? `max="${escapeHtml(field.maxDate)}"` : ''}
+          class="w-full bg-transparent text-sm font-semibold outline-none tabular-nums" />
+      </div>`;
+  }
+
+  if (field.fieldType === 'time') {
+    return `
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 focus-within:border-sky-500 px-3.5 py-2.5 space-y-1 transition">
+        <label for="fld_${fid}" class="block text-xs font-semibold text-slate-600 dark:text-slate-300">${label}</label>
+        <input id="fld_${fid}" data-form-field="${fid}" type="time" value="${val}"
+          class="w-full bg-transparent text-sm font-semibold outline-none tabular-nums" />
+      </div>`;
+  }
+
+  const isPass = field.fieldType === 'password';
+  const isPin = field.fieldType === 'pin';
+  const maxLen = isPin && field.len ? field.len : field.maxlen;
+  return `
+    <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 focus-within:border-sky-500 px-3.5 py-2.5 space-y-1 transition">
+      <label for="fld_${fid}" class="block text-xs font-semibold text-slate-600 dark:text-slate-300">${label}</label>
+      <div class="flex items-center gap-2">
+        <input id="fld_${fid}" data-form-field="${fid}"
+          type="${isPass || isPin ? 'password' : 'text'}"
+          ${isPin ? 'inputmode="numeric" pattern="[0-9]*"' : ''}
+          value="${val}"
+          ${field.minlen !== undefined ? `minlength="${field.minlen}"` : ''}
+          ${maxLen !== undefined ? `maxlength="${maxLen}"` : ''}
+          placeholder="${escapeHtml(field.placeholder || (isPass ? 'Enter password' : isPin ? 'Enter numeric PIN' : `Enter ${field.label.toLowerCase()}`))}"
+          autocomplete="off" autocapitalize="off" spellcheck="false"
+          class="flex-1 bg-transparent text-sm font-medium outline-none min-w-0 ${isPin ? 'tracking-[0.25em] tabular-nums' : ''}" />
+        ${isPass || isPin ? `<button type="button" data-form-vis="${fid}" class="text-xs font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 px-2 py-0.5 rounded-lg shrink-0">Show</button>` : ''}
+      </div>
+    </div>`;
+}
+
+function renderMultiFieldForm(screen: UiScreen): string {
+  const isBusy = appState.pendingAction?.kind === 'submit';
+  const saveText = screen.submitLabel || 'Save';
+
+  const itemsHtml = screen.elements
+    .map((el) => {
+      switch (el.kind) {
+        case 'section':
+          return `
+            <div class="flex items-center gap-2.5 pt-2 pb-0.5 px-1">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 shrink-0">${escapeHtml(el.heading)}</span>
+              <span class="h-px flex-1 bg-slate-200/80 dark:bg-slate-800"></span>
+            </div>`;
+        case 'hint':
+          return `<p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed px-0.5">${escapeHtml(el.text)}</p>`;
+        case 'field':
+          return renderFormField(el);
+        default:
+          return '';
+      }
+    })
+    .join('');
+
+  return `
+    <form data-form="multi-field" class="screen-enter space-y-3">
+      <div class="space-y-2.5">${itemsHtml}</div>
+      <button type="submit" ${isBusy ? 'disabled' : ''} class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 text-white font-semibold text-sm shadow-lg shadow-sky-500/20 hover:brightness-105 active:scale-[0.99] transition disabled:opacity-60 flex items-center justify-center gap-2">
+        ${isBusy ? '<span class="w-4 h-4 rounded-full border-2 border-white/40 border-t-white animate-spin"></span><span>Saving…</span>' : `<span>${escapeHtml(saveText)}</span>`}
+      </button>
+    </form>`;
+}
+
 function renderScreenContent(): string {
   if (appState.busyMessage) {
     return `
@@ -893,6 +1057,10 @@ function renderScreenContent(): string {
           Request Menu (@UI 1)
         </button>
       </div>`;
+  }
+
+  if (screen.kind === 'form') {
+    return renderMultiFieldForm(screen);
   }
 
   const infoEls = screen.elements.filter((e) => e.kind === 'info');
@@ -1018,6 +1186,8 @@ function renderScreenContent(): string {
 
         case 'input':
           return renderInputForm(el);
+        case 'field':
+          return renderFormField(el);
       }
     })
     .join('');
@@ -1352,6 +1522,169 @@ function bindEvents(root: HTMLElement): void {
       setPending('submit', appState.daysDraft);
       render();
       void sendToken(appState.daysDraft);
+    });
+  }
+
+  // Multi-field @form handlers (in-place updates so typing in other fields is never lost)
+  const multiForm = root.querySelector<HTMLFormElement>('[data-form="multi-field"]');
+  if (multiForm && appState.screen?.kind === 'form') {
+    const formFields = appState.screen.elements.filter((e): e is FieldElement => e.kind === 'field');
+
+    multiForm.querySelectorAll<HTMLInputElement>('[data-form-field]').forEach((inp) => {
+      const fid = inp.dataset.formField;
+      if (!fid) return;
+      inp.addEventListener('input', () => {
+        const meta = formFields.find((f) => f.id === fid);
+        if (meta?.fieldType === 'pin') {
+          const digits = inp.value.replace(/\D/g, '');
+          if (inp.value !== digits) inp.value = digits;
+        }
+        appState.formDraft[fid] = inp.value;
+      });
+    });
+
+    multiForm.querySelectorAll<HTMLButtonElement>('[data-form-vis]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const fid = btn.dataset.formVis;
+        if (!fid) return;
+        const inp = document.getElementById(`fld_${fid}`) as HTMLInputElement | null;
+        if (!inp) return;
+        const show = inp.type === 'password';
+        inp.type = show ? 'text' : 'password';
+        btn.textContent = show ? 'Hide' : 'Show';
+      });
+    });
+
+    multiForm.querySelectorAll<HTMLButtonElement>('[data-form-step-field]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const fid = btn.dataset.formStepField;
+        const delta = Number(btn.dataset.formStep || 0);
+        if (!fid) return;
+        const inp = document.getElementById(`fld_${fid}`) as HTMLInputElement | null;
+        if (!inp) return;
+        const cur = Number(inp.value || 0);
+        let next = Number((cur + delta).toFixed(4));
+        if (inp.min !== '') next = Math.max(Number(inp.min), next);
+        if (inp.max !== '') next = Math.min(Number(inp.max), next);
+        inp.value = String(next);
+        appState.formDraft[fid] = inp.value;
+      });
+    });
+
+    multiForm.querySelectorAll<HTMLButtonElement>('[data-form-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const fid = btn.dataset.formToggle;
+        if (!fid) return;
+        const nextOn = appState.formDraft[fid] !== '1';
+        appState.formDraft[fid] = nextOn ? '1' : '0';
+        btn.setAttribute('aria-pressed', nextOn ? 'true' : 'false');
+        btn.classList.toggle('justify-end', nextOn);
+        btn.classList.toggle('bg-sky-500', nextOn);
+        btn.classList.toggle('justify-start', !nextOn);
+        btn.classList.toggle('bg-slate-300', !nextOn);
+        btn.classList.toggle('dark:bg-slate-700', !nextOn);
+      });
+    });
+
+    multiForm.querySelectorAll<HTMLButtonElement>('[data-form-day-field]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const fid = btn.dataset.formDayField;
+        const idx = Number(btn.dataset.formDayIdx);
+        if (!fid || Number.isNaN(idx)) return;
+        const cur = /^[01]{7}$/.test(appState.formDraft[fid] || '') ? appState.formDraft[fid] : '0000000';
+        const arr = cur.split('');
+        const nextOn = arr[idx] !== '1';
+        arr[idx] = nextOn ? '1' : '0';
+        const nextBits = arr.join('');
+        appState.formDraft[fid] = nextBits;
+        btn.classList.toggle('bg-sky-500', nextOn);
+        btn.classList.toggle('border-sky-500', nextOn);
+        btn.classList.toggle('text-white', nextOn);
+        btn.classList.toggle('shadow-sm', nextOn);
+        btn.classList.toggle('bg-white', !nextOn);
+        btn.classList.toggle('dark:bg-slate-900', !nextOn);
+        btn.classList.toggle('border-slate-200', !nextOn);
+        btn.classList.toggle('dark:border-slate-700', !nextOn);
+        btn.classList.toggle('text-slate-600', !nextOn);
+        btn.classList.toggle('dark:text-slate-300', !nextOn);
+        const sumEl = multiForm.querySelector<HTMLElement>(`[data-form-days-summary="${CSS.escape(fid)}"]`);
+        if (sumEl) sumEl.textContent = formatDaysSummary(nextBits);
+      });
+    });
+
+    multiForm.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      if (appState.pendingAction || !appState.transport) return;
+
+      const pairs: Array<{ id: string; value: string }> = [];
+      for (const f of formFields) {
+        let rawVal = appState.formDraft[f.id] ?? '';
+        const inp = document.getElementById(`fld_${f.id}`) as HTMLInputElement | null;
+        if (inp) {
+          rawVal = inp.value;
+          appState.formDraft[f.id] = rawVal;
+        }
+        const trimmed = f.fieldType === 'password' ? rawVal.replace(/[\r\n]/g, '') : rawVal.replace(/[\r\n]/g, '').trim();
+
+        if (f.fieldType === 'text' && f.minlen && trimmed.length < f.minlen) {
+          showBanner('error', `${f.label} must be at least ${f.minlen} characters.`);
+          inp?.focus();
+          return;
+        }
+        if (f.fieldType === 'password' && f.minlen && trimmed.length < f.minlen) {
+          showBanner('error', `${f.label} must be at least ${f.minlen} characters.`);
+          inp?.focus();
+          return;
+        }
+        if (f.fieldType === 'pin') {
+          if (f.len && trimmed.length !== f.len) {
+            showBanner('error', `${f.label} must be ${f.len} digits.`);
+            inp?.focus();
+            return;
+          }
+          if (!f.len && f.minlen && trimmed.length < f.minlen) {
+            showBanner('error', `${f.label} must be at least ${f.minlen} digits.`);
+            inp?.focus();
+            return;
+          }
+        }
+        if (f.fieldType === 'number') {
+          const n = Number(trimmed);
+          if (trimmed === '' || !Number.isFinite(n) || (f.min !== undefined && n < f.min) || (f.max !== undefined && n > f.max)) {
+            showBanner('error', `${f.label} is out of range.`);
+            inp?.focus();
+            return;
+          }
+        }
+        if (f.fieldType === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+          showBanner('error', `Choose a valid date for ${f.label}.`);
+          inp?.focus();
+          return;
+        }
+        if (f.fieldType === 'time' && !/^\d{2}:\d{2}$/.test(trimmed)) {
+          showBanner('error', `Choose a valid time for ${f.label}.`);
+          inp?.focus();
+          return;
+        }
+
+        pairs.push({ id: f.id, value: trimmed });
+      }
+
+      setPending('submit', '@save');
+      render();
+      void (async () => {
+        try {
+          for (const p of pairs) {
+            await appState.transport?.sendLine(`@set ${p.id} | ${escapeWireValue(p.value)}`);
+          }
+          await appState.transport?.sendLine('@save');
+        } catch (err) {
+          clearPending();
+          const msg = err instanceof Error ? err.message : String(err);
+          showBanner('error', `Save failed: ${msg}`);
+          render();
+        }
+      })();
     });
   }
 

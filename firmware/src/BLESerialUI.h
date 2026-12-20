@@ -31,6 +31,14 @@
   #endif
 #endif
 
+#ifndef BLESERIALUI_MAX_FORM_FIELDS
+  #if defined(ESP32)
+    #define BLESERIALUI_MAX_FORM_FIELDS 12
+  #else
+    #define BLESERIALUI_MAX_FORM_FIELDS 8
+  #endif
+#endif
+
 // Day-of-week bitmask flags (Mon = bit 0 .. Sun = bit 6)
 #define BLESERIALUI_MON      0x01
 #define BLESERIALUI_TUE      0x02
@@ -45,9 +53,12 @@
 
 class BLESerialUI;
 class BLESerialMenu;
+class BLESerialForm;
 
 typedef void (*BLESerialMenuFn)(BLESerialUI& ui);
 typedef void (*BLESerialMenuBuilder)(BLESerialMenu& menu);
+typedef void (*BLESerialFormBuilder)(BLESerialForm& form);
+typedef bool (*BLESerialFormValidateFn)(BLESerialUI& ui);
 typedef void (*BLESerialActionFn)(BLESerialUI& ui);
 typedef void (*BLESerialSimpleActionFn)();
 typedef void (*BLESerialSettingChangedFn)();
@@ -174,6 +185,75 @@ private:
   uint8_t _count = 0;
 };
 
+// Declarative multi-field form builder passed into ui.form("Title", [](BLESerialForm& f) { ... });
+class BLESerialForm {
+public:
+  explicit BLESerialForm(BLESerialUI& ui);
+
+  void section(const char* heading);
+  void hint(const char* text);
+
+  void text(const char* label, char* buf, size_t bufSize, uint8_t minLen = 0, const char* placeholder = nullptr);
+  void password(const char* label, char* buf, size_t bufSize, uint8_t minLen = 0, uint8_t maxLen = 0, const char* placeholder = nullptr);
+  void number(const char* label, int& value, int minVal, int maxVal, const char* unit = nullptr, int step = 1);
+  void number(const char* label, float& value, float minVal, float maxVal, const char* unit = nullptr, float step = 0.1f, uint8_t decimals = 1);
+  void toggle(const char* label, bool& value);
+  void pin(const char* label, char* buf, size_t bufSize, uint8_t fixedLen = 4, uint8_t minLen = 0, uint8_t maxLen = 0);
+  void date(const char* label, char* buf, size_t bufSize, const char* minDate = nullptr, const char* maxDate = nullptr);
+  void time(const char* label, char* buf, size_t bufSize);
+  void days(const char* label, uint8_t& dayMask);
+
+private:
+  friend class BLESerialUI;
+
+  enum class FieldKind : uint8_t {
+    Text,
+    Password,
+    IntNumber,
+    FloatNumber,
+    Toggle,
+    Pin,
+    Date,
+    Time,
+    Days
+  };
+
+  struct Field {
+    FieldKind kind;
+    const char* label;
+    const char* unit;
+    const char* placeholder;
+    const char* minDate;
+    const char* maxDate;
+    union {
+      bool* boolPtr;
+      int* intPtr;
+      float* floatPtr;
+      char* strPtr;
+      uint8_t* maskPtr;
+    } target;
+    size_t bufSize;
+    int intMin;
+    int intMax;
+    int intStep;
+    float floatMin;
+    float floatMax;
+    float floatStep;
+    uint8_t minLen;
+    uint8_t maxLen;
+    uint8_t fixedLen;
+    uint8_t decimals;
+  };
+
+  bool addField(const Field& f, uint8_t& outId);
+  bool applyFieldValue(uint8_t index, const char* val);
+  bool editFieldTextMode(uint8_t index);
+
+  BLESerialUI& _ui;
+  Field _fields[BLESERIALUI_MAX_FORM_FIELDS];
+  uint8_t _count = 0;
+};
+
 class BLESerialUI {
 public:
   explicit BLESerialUI(IBLESerialTransport& transport,
@@ -189,6 +269,12 @@ public:
   // Declarative menu loop (auto-tracks depth so Layer 1 has no Back button and Layers 2+ have back:b).
   void menu(const char* title, BLESerialMenuBuilder builder, const char* subtitle = nullptr);
 
+  // Declarative multi-field form with a single Save button (atomic commit, plain-text fallback).
+  // Returns true if user saved (and optional onValidate returned true), false if cancelled/disconnected.
+  bool form(const char* title, BLESerialFormBuilder builder,
+            const char* subtitle = nullptr, const char* saveLabel = "Save",
+            BLESerialFormValidateFn onValidate = nullptr);
+
   // Optional callback fired automatically whenever a menu setting is modified.
   void onSettingChanged(BLESerialSettingChangedFn cb) { _onSettingChanged = cb; }
   void notifySettingChanged() {
@@ -203,6 +289,7 @@ public:
   // --- Low-level dual-mode screen primitives ---
   void beginScreen(const char* title, const char* backToken = nullptr, const char* subtitle = nullptr);
   void beginPrompt(const char* title, const char* backToken = "");
+  void beginForm(const char* title, const char* backToken = "b", const char* subtitle = nullptr, const char* saveLabel = "Save");
   void beginWifi(const char* title, const char* backToken = "b", const char* currentSsid = nullptr);
 
   void section(const char* heading);
@@ -227,6 +314,20 @@ public:
   void inputDays(uint8_t dayMask);
   void inputNumber(int currentVal, int minVal, int maxVal, int step = 1, const char* unit = nullptr);
   void inputFloat(float currentVal, float minVal, float maxVal, float step = 0.1f, uint8_t decimals = 1, const char* unit = nullptr);
+
+  // Form field primitives (inside beginForm() ... endScreen())
+  void fieldText(const char* id, const char* label, const char* currentVal = nullptr, uint8_t minLen = 0, uint8_t maxLen = 0, const char* placeholder = nullptr);
+  void fieldPassword(const char* id, const char* label, bool hasExisting = false, uint8_t minLen = 0, uint8_t maxLen = 0, const char* placeholder = nullptr);
+  void fieldNumber(const char* id, const char* label, int currentVal, int minVal, int maxVal, int step = 1, const char* unit = nullptr);
+  void fieldFloat(const char* id, const char* label, float currentVal, float minVal, float maxVal, float step = 0.1f, uint8_t decimals = 1, const char* unit = nullptr);
+  void fieldToggle(const char* id, const char* label, bool currentVal);
+  void fieldPin(const char* id, const char* label, const char* currentVal = nullptr, uint8_t fixedLen = 4, uint8_t minLen = 0, uint8_t maxLen = 0);
+  void fieldDate(const char* id, const char* label, const char* currentVal = nullptr, const char* minDate = nullptr, const char* maxDate = nullptr);
+  void fieldTime(const char* id, const char* label, const char* currentVal = nullptr);
+  void fieldDays(const char* id, const char* label, uint8_t dayMask);
+
+  // Parses "@set <id> | <value>" (unescaping \| -> |). Returns true if matched.
+  static bool parseSetLine(const char* line, char* outId, size_t idSize, char* outVal, size_t valSize);
 
   void wifiAp(int index, const char* ssid, int rssi, bool secured);
   void endScreen();
@@ -278,6 +379,7 @@ private:
   IBLESerialTransport& _transport;
   uint32_t _inputTimeoutMs;
   bool _richMode = false;
+  bool _inForm = false;
   uint8_t _depth = 0;
   const char* _pendingBackToken = nullptr;
   BLESerialSettingChangedFn _onSettingChanged = nullptr;

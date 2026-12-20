@@ -28,7 +28,8 @@ type DemoScreenId =
   | 'wifi_manual'
   | 'wifi_pass'
   | 'wifi_done'
-  | 'diagnostics';
+  | 'diagnostics'
+  | 'demo_form';
 
 function formatDaysLabel(bits: string): string {
   if (bits === '1111111') return 'Every day';
@@ -71,7 +72,11 @@ export class DemoTransport implements SerialTransport {
     adminPin: '4829',
     safetyBeam: true,
     pendingWifiSsid: '',
+    brokerUser: 'admin',
+    brokerPass: 'secret123',
+    brokerPort: 1883,
   };
+  private formPending: Record<string, string> = {};
 
   constructor(callbacks: TransportCallbacks) {
     this.callbacks = callbacks;
@@ -131,6 +136,37 @@ export class DemoTransport implements SerialTransport {
         } else if (trimmed === '5') {
           this.pinAttemptsLeft = 3;
           this.stack.push('reset_pin_guard');
+          this.renderCurrent();
+        } else if (trimmed === '6') {
+          this.formPending = {};
+          this.stack.push('demo_form');
+          this.renderCurrent();
+        }
+        break;
+
+      case 'demo_form':
+        if (trimmed === 'b' || trimmed === '' || trimmed === '@back') {
+          this.formPending = {};
+          this.stack.pop();
+          this.renderCurrent();
+        } else if (trimmed.startsWith('@set ')) {
+          const rest = trimmed.slice(5);
+          const pipe = rest.indexOf('|');
+          if (pipe > 0) {
+            const id = rest.slice(0, pipe).trim();
+            const val = rest.slice(pipe + 1).trim().replace(/\\\|/g, '|');
+            this.formPending[id] = val;
+          }
+        } else if (trimmed === '@save') {
+          if (this.formPending['1']) this.state.brokerUser = this.formPending['1'];
+          if (this.formPending['2']) this.state.brokerPass = this.formPending['2'];
+          if (this.formPending['3']) this.state.brokerPort = Number(this.formPending['3']) || 1883;
+          if (this.formPending['4']) this.state.autoCloseEnabled = this.formPending['4'] === '1';
+          if (this.formPending['5']) this.state.schedOpenTime = this.formPending['5'];
+          if (this.formPending['6']) this.state.schedDays = this.formPending['6'];
+          this.formPending = {};
+          this.stack.pop();
+          this.emit('@toast Settings saved\n');
           this.renderCurrent();
         }
         break;
@@ -433,6 +469,7 @@ export class DemoTransport implements SerialTransport {
           '@item 1 | Gate Settings | Auto-close, schedule, motor & PIN',
           `@item 2 | Wi-Fi Setup | Connected (${this.state.wifiSsid})`,
           '@item 3 | Live Diagnostics | Live telemetry & motor current chart',
+          `@item 6 | Quick Setup Form | Multi-field form demo | badge:${this.state.brokerUser}`,
           '@section Quick Actions',
           '@item 4 | Trigger Gate Now | Open / close cycle | style:accent',
           '@item 5 | Factory Reset | Requires Admin PIN (4829) | style:danger | confirm:Reset all saved gate settings?',
@@ -448,6 +485,21 @@ export class DemoTransport implements SerialTransport {
           '@info Wi-Fi RSSI | -53 dBm | id:rssi',
           '@chart Motor Current | unit:A | min:0 | max:10 | points:50',
           '@item 1 | Pulse Gate Motor | Watch inrush & travel current live | style:accent',
+          '@end',
+        ]);
+        break;
+
+      case 'demo_form':
+        this.emitScreen([
+          '@form Quick Setup | back:b | sub:Edit fields & tap Save | submit:Save All',
+          '@section Account',
+          `@field 1 | Username | text | value:${this.state.brokerUser} | minlen:1 | maxlen:30`,
+          '@field 2 | Password | password | maxlen:30 | placeholder:Leave blank to keep current',
+          `@field 3 | Port | number | value:${this.state.brokerPort} | min:1 | max:65535 | step:1`,
+          '@section Schedule',
+          `@field 4 | Auto-Close | toggle | value:${this.state.autoCloseEnabled ? '1' : '0'}`,
+          `@field 5 | Open Time | time | value:${this.state.schedOpenTime}`,
+          `@field 6 | Active Days | days | value:${this.state.schedDays}`,
           '@end',
         ]);
         break;
