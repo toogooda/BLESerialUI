@@ -14,7 +14,8 @@ Replace cryptic serial terminals with modern touch/mouse cards, toggles, pickers
 - **Smart Bluetooth Filtering:** Automatically hides unrelated home Bluetooth devices by filtering to **ESP32 Nordic UART Service (NUS)** and **JDY-23 (`0xFFE0`)**. Supports product-specific QR codes via `?prefix=Gate&title=Gate%20Setup`.
 - **Automatic Text Fallback (1000 ms Handshake):** On connect, the MCU sends silent ASCII `ENQ` (`0x05`). If the PWA replies `@UI 1`, Rich GUI mode activates immediately; otherwise after 1000 ms it falls back cleanly to plain-text menus.
 - **Key-less Input:** Every tap or form submission sends plain values (`1\n`, `b\n`, `30\n`, `MyPass\n`)—Rich GUI and plain terminals send identical bytes to your firmware.
-- **Ultra-Clean Arduino & ESP32 C++ Library:** Zero STL / zero dynamic heap in the core engine—compiles on AVR Arduino (Uno/Nano/Mega + JDY-23) and ESP32 (built-in BLE NUS) in both **Arduino IDE** and **PlatformIO**.
+- **Ultra-Clean Arduino & ESP32 C++ Library:** Zero STL / zero dynamic heap in the core engine—compiles on AVR Arduino (Uno/Nano/Mega + JDY-23) and ESP32 in both **Arduino IDE** and **PlatformIO**.
+- **Automatic NimBLE-Arduino Support (ESP32):** Simply add `h2zero/NimBLE-Arduino` (`^1.4.3` on Arduino-ESP32 Core 2.x, or `^2.x` on Core 3.x) to your project — `Esp32BleTransport` detects it automatically with zero build flags, cutting Flash usage by ~40–50% and freeing ~80 KB of RAM for rock-solid Wi-Fi + BLE coexistence (with automatic fallback to built-in ESP32 BLE if NimBLE is not installed).
 
 ## Repository Layout
 ```text
