@@ -41,6 +41,10 @@ private:
 
 Esp32BleTransport::Esp32BleTransport(const char* deviceName, uint16_t chunkDelayMs)
   : _chunkDelayMs(chunkDelayMs) {
+  setDeviceName(deviceName);
+}
+
+void Esp32BleTransport::setDeviceName(const char* deviceName) {
   strncpy(_deviceName, deviceName ? deviceName : "BLESerialUI", sizeof(_deviceName) - 1);
   _deviceName[sizeof(_deviceName) - 1] = '\0';
 }

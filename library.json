@@ -1,0 +1,18 @@
+{
+  "name": "BLESerialUI",
+  "version": "1.2.3",
+  "description": "Firmware-driven modern graphical setup UI over BLE UART for ESP32 and Arduino (JDY-23) with automatic plain-text fallback.",
+  "keywords": ["ble", "bluetooth", "serial", "ui", "menu", "esp32", "jdy-23", "wifi", "arduino"],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/toogooda/BLESerialUI.git"
+  },
+  "license": "GPL-3.0-or-later",
+  "frameworks": ["arduino"],
+  "platforms": ["espressif32", "atmelavr", "ststm32", "samd", "rp2040"],
+  "headers": "BLESerialUI.h",
+  "build": {
+    "srcDir": "firmware/src",
+    "includeDir": "firmware/src"
+  }
+}
