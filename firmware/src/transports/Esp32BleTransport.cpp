@@ -2,6 +2,94 @@
 
 #if defined(ESP32)
 
+#if defined(BLESERIALUI_USE_NIMBLE)
+
+// ============================================================================
+// NimBLE-Arduino Backend (supports both v1.4.x on Core 2.x and v2.x on Core 3.x)
+// ============================================================================
+
+class Esp32BleTransport::ServerCallbacks : public NimBLEServerCallbacks {
+public:
+  explicit ServerCallbacks(Esp32BleTransport* parent) : _parent(parent) {}
+
+#if defined(BLESERIALUI_NIMBLE_V2)
+  void onConnect(NimBLEServer* /*server*/, NimBLEConnInfo& connInfo) override {
+    _parent->_connId = connInfo.getConnHandle();
+    _parent->_connected = true;
+    _parent->_subscribed = false;
+  }
+
+  void onDisconnect(NimBLEServer* /*server*/, NimBLEConnInfo& /*connInfo*/, int /*reason*/) override {
+    _parent->_connected = false;
+    _parent->_subscribed = false;
+    _parent->flushInput();
+    if (_parent->_active) {
+      NimBLEDevice::startAdvertising();
+    }
+  }
+#else
+  void onConnect(NimBLEServer* /*server*/, ble_gap_conn_desc* desc) override {
+    _parent->_connId = desc ? desc->conn_handle : 0;
+    _parent->_connected = true;
+    _parent->_subscribed = false;
+  }
+
+  void onDisconnect(NimBLEServer* /*server*/) override {
+    _parent->_connected = false;
+    _parent->_subscribed = false;
+    _parent->flushInput();
+    if (_parent->_active) {
+      NimBLEDevice::startAdvertising();
+    }
+  }
+#endif
+
+private:
+  Esp32BleTransport* _parent;
+};
+
+class Esp32BleTransport::RxCallbacks : public NimBLECharacteristicCallbacks {
+public:
+  explicit RxCallbacks(Esp32BleTransport* parent) : _parent(parent) {}
+
+#if defined(BLESERIALUI_NIMBLE_V2)
+  void onWrite(NimBLECharacteristic* characteristic, NimBLEConnInfo& /*connInfo*/) override {
+#else
+  void onWrite(NimBLECharacteristic* characteristic) override {
+#endif
+    auto value = characteristic->getValue();
+    size_t len = value.length();
+    if (len > 0) {
+      _parent->pushRxBytes(reinterpret_cast<const uint8_t*>(value.data()), len);
+    }
+  }
+
+private:
+  Esp32BleTransport* _parent;
+};
+
+class Esp32BleTransport::TxCallbacks : public NimBLECharacteristicCallbacks {
+public:
+  explicit TxCallbacks(Esp32BleTransport* parent) : _parent(parent) {}
+
+#if defined(BLESERIALUI_NIMBLE_V2)
+  void onSubscribe(NimBLECharacteristic* /*characteristic*/, NimBLEConnInfo& /*connInfo*/, uint16_t subValue) override {
+#else
+  void onSubscribe(NimBLECharacteristic* /*characteristic*/, ble_gap_conn_desc* /*desc*/, uint16_t subValue) override {
+#endif
+    _parent->_subscribed = (subValue != 0);
+  }
+
+private:
+  Esp32BleTransport* _parent;
+};
+
+#else
+
+// ============================================================================
+// Built-in ESP32 Bluedroid Fallback Backend
+// ============================================================================
+
 class Esp32BleTransport::ServerCallbacks : public BLEServerCallbacks {
 public:
   explicit ServerCallbacks(Esp32BleTransport* parent) : _parent(parent) {}
@@ -39,9 +127,24 @@ private:
   Esp32BleTransport* _parent;
 };
 
+#endif
+
+// ============================================================================
+// Esp32BleTransport Lifecycle & I/O
+// ============================================================================
+
 Esp32BleTransport::Esp32BleTransport(const char* deviceName, uint16_t chunkDelayMs)
   : _chunkDelayMs(chunkDelayMs) {
   setDeviceName(deviceName);
+}
+
+Esp32BleTransport::~Esp32BleTransport() {
+  end();
+  delete _serverCb;
+  delete _rxCb;
+#if defined(BLESERIALUI_USE_NIMBLE)
+  delete _txCb;
+#endif
 }
 
 void Esp32BleTransport::setDeviceName(const char* deviceName) {
@@ -52,11 +155,56 @@ void Esp32BleTransport::setDeviceName(const char* deviceName) {
 void Esp32BleTransport::begin() {
   if (_active) return;
 
+  if (!_serverCb) _serverCb = new ServerCallbacks(this);
+  if (!_rxCb) _rxCb = new RxCallbacks(this);
+
+#if defined(BLESERIALUI_USE_NIMBLE)
+  if (!_txCb) _txCb = new TxCallbacks(this);
+
+  NimBLEDevice::init(_deviceName);
+  NimBLEDevice::setMTU(185);
+
+  _server = NimBLEDevice::createServer();
+#if defined(BLESERIALUI_NIMBLE_V2)
+  _server->setCallbacks(_serverCb);
+#else
+  // Pass deleteCallbacks=false so Esp32BleTransport owns _serverCb across deinit/reinit cycles
+  _server->setCallbacks(_serverCb, false);
+#endif
+
+  _service = _server->createService(BLESERIALUI_NUS_SERVICE_UUID);
+
+  _rxChar = _service->createCharacteristic(
+    BLESERIALUI_NUS_RX_UUID,
+    NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR
+  );
+  _rxChar->setCallbacks(_rxCb);
+
+  _txChar = _service->createCharacteristic(
+    BLESERIALUI_NUS_TX_UUID,
+    NIMBLE_PROPERTY::NOTIFY
+  );
+  _txChar->setCallbacks(_txCb);
+
+  _service->start();
+
+  NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+  adv->addServiceUUID(BLESERIALUI_NUS_SERVICE_UUID);
+#if defined(BLESERIALUI_NIMBLE_V2)
+  adv->enableScanResponse(true);
+  adv->setName(_deviceName);
+#else
+  adv->setScanResponse(true);
+  adv->setMinPreferred(0x06);
+  adv->setMaxPreferred(0x12);
+#endif
+  NimBLEDevice::startAdvertising();
+#else
   BLEDevice::init(_deviceName);
   BLEDevice::setMTU(185);
 
   _server = BLEDevice::createServer();
-  _server->setCallbacks(new ServerCallbacks(this));
+  _server->setCallbacks(_serverCb);
 
   _service = _server->createService(BLESERIALUI_NUS_SERVICE_UUID);
 
@@ -64,7 +212,7 @@ void Esp32BleTransport::begin() {
     BLESERIALUI_NUS_RX_UUID,
     BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR
   );
-  _rxChar->setCallbacks(new RxCallbacks(this));
+  _rxChar->setCallbacks(_rxCb);
 
   _txChar = _service->createCharacteristic(
     BLESERIALUI_NUS_TX_UUID,
@@ -81,7 +229,9 @@ void Esp32BleTransport::begin() {
   adv->setMinPreferred(0x06);
   adv->setMinPreferred(0x12);
   BLEDevice::startAdvertising();
+#endif
 
+  _subscribed = false;
   _active = true;
 }
 
@@ -89,17 +239,28 @@ void Esp32BleTransport::end() {
   if (!_active) return;
   _active = false;
   _connected = false;
+  _subscribed = false;
   flushInput();
+
+#if defined(BLESERIALUI_USE_NIMBLE)
+  NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+  if (adv && adv->isAdvertising()) {
+    adv->stop();
+  }
+  NimBLEDevice::deinit(true);
+#else
   if (_server) {
     BLEAdvertising* adv = _server->getAdvertising();
     if (adv) adv->stop();
   }
   BLEDevice::deinit(false);
+  _txCccd = nullptr;
+#endif
+
   _server = nullptr;
   _service = nullptr;
   _txChar = nullptr;
   _rxChar = nullptr;
-  _txCccd = nullptr;
 }
 
 bool Esp32BleTransport::isConnected() {
@@ -107,7 +268,11 @@ bool Esp32BleTransport::isConnected() {
 }
 
 bool Esp32BleTransport::isSubscribed() const {
+#if defined(BLESERIALUI_USE_NIMBLE)
+  return _active && _connected && _subscribed;
+#else
   return _active && _connected && _txCccd != nullptr && _txCccd->getNotifications();
+#endif
 }
 
 size_t Esp32BleTransport::effectiveChunkSize() const {
@@ -188,9 +353,14 @@ void Esp32BleTransport::disconnect() {
     _server->disconnect(_connId);
   }
   _connected = false;
+  _subscribed = false;
   flushInput();
   if (_active) {
+#if defined(BLESERIALUI_USE_NIMBLE)
+    NimBLEDevice::startAdvertising();
+#else
     BLEDevice::startAdvertising();
+#endif
   }
 }
 
