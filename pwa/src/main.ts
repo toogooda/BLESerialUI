@@ -842,11 +842,17 @@ function bindEvents(root: HTMLElement): void {
   }
 }
 
+let didInitialWindowFit = false;
+
 function fitStandaloneWindow(): void {
   if (!window.matchMedia('(display-mode: standalone)').matches) return;
-  if (window.innerWidth < 480 || window.screen.availHeight < 600) return;
-  // Don't fight a maximized desktop window
-  if (window.outerWidth >= window.screen.availWidth - 40) return;
+  if (window.innerWidth < 420 || window.screen.availHeight < 600) return;
+
+  // Only skip when truly maximized (both width AND height fill the screen)
+  const isMaximized =
+    window.outerWidth >= window.screen.availWidth - 8 &&
+    window.outerHeight >= window.screen.availHeight - 8;
+  if (isMaximized) return;
 
   const frame = document.getElementById('layoutFrame');
   const col = document.getElementById('layoutColumn');
@@ -863,9 +869,15 @@ function fitStandaloneWindow(): void {
   const maxOuterH = Math.floor(window.screen.availHeight * 0.88);
   const targetOuterH = Math.max(minOuterH, Math.min(maxOuterH, neededViewportH + chromeH));
 
-  if (Math.abs(targetOuterH - window.outerHeight) > 8) {
+  let targetOuterW = window.outerWidth;
+  if (!didInitialWindowFit && window.outerWidth > 660) {
+    targetOuterW = 580;
+  }
+  didInitialWindowFit = true;
+
+  if (Math.abs(targetOuterW - window.outerWidth) > 8 || Math.abs(targetOuterH - window.outerHeight) > 8) {
     try {
-      window.resizeTo(window.outerWidth, targetOuterH);
+      window.resizeTo(targetOuterW, targetOuterH);
     } catch {
       // Ignored if browser disallows resize
     }
@@ -896,3 +908,9 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 document.title = qrTitle;
 initTheme();
 render();
+window.addEventListener('load', () => {
+  window.setTimeout(() => {
+    didInitialWindowFit = false;
+    fitStandaloneWindow();
+  }, 120);
+});
