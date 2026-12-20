@@ -25,10 +25,11 @@ interface LogEntry {
   time: string;
 }
 
-const APP_VERSION = 'v1.2.2';
+const APP_VERSION = 'v1.2.3';
 const urlParams = new URLSearchParams(window.location.search);
 const qrPrefix = urlParams.get('prefix')?.trim() || '';
 const qrTitle = urlParams.get('title')?.trim() || 'BLESerialUI';
+const autoDemo = urlParams.get('demo') === '1';
 
 const appState = {
   transport: null as SerialTransport | null,
@@ -476,7 +477,7 @@ function renderConnectView(): string {
           <div class="space-y-1.5">
             <h2 class="text-lg font-semibold tracking-tight">Connect to Your Device</h2>
             <p class="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
-              Power on your ESP32 or JDY-23 controller, then tap Connect to configure Wi-Fi and device settings directly over Bluetooth.
+              Power on your device, then tap Connect to configure Wi-Fi and device settings directly over Bluetooth.
             </p>
           </div>
 
@@ -502,13 +503,6 @@ function renderConnectView(): string {
             <input type="checkbox" data-action="toggle-show-all" ${appState.showAllDevices ? 'checked' : ''}
               class="w-4 h-4 rounded accent-sky-500" />
           </label>
-
-          <div class="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
-            <span class="text-slate-400">No hardware handy?</span>
-            <button data-action="start-demo" class="font-semibold text-sky-600 dark:text-sky-400 hover:underline">
-              Try Interactive Demo →
-            </button>
-          </div>
         </div>
 
         <p class="text-center text-xs text-slate-400 dark:text-slate-500">
@@ -1497,5 +1491,9 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 
 document.title = qrTitle;
 initTheme();
-render();
+if (autoDemo) {
+  startDemo();
+} else {
+  render();
+}
 window.addEventListener('load', scheduleInitialWindowFit);
