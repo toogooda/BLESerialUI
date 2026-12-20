@@ -25,7 +25,7 @@ interface LogEntry {
   time: string;
 }
 
-const APP_VERSION = 'v1.2.1';
+const APP_VERSION = 'v1.2.2';
 const urlParams = new URLSearchParams(window.location.search);
 const qrPrefix = urlParams.get('prefix')?.trim() || '';
 const qrTitle = urlParams.get('title')?.trim() || 'BLESerialUI';
@@ -45,6 +45,9 @@ const appState = {
   daysDraft: '1111100',
   chartPoints: [] as number[],
   chartPaused: false,
+  historyDepth: 0,
+  unconfirmedPush: false,
+  ignorePopCount: 0,
   showLog: false,
   logs: [] as LogEntry[],
   deferredInstall: null as BeforeInstallPromptEvent | null,
@@ -105,6 +108,48 @@ function safeHref(url: string): string {
   return '#';
 }
 
+function pushNavHistory(): void {
+  try {
+    appState.historyDepth++;
+    appState.unconfirmedPush = true;
+    window.history.pushState({ bleDepth: appState.historyDepth }, '');
+  } catch {
+    appState.historyDepth = Math.max(0, appState.historyDepth - 1);
+    appState.unconfirmedPush = false;
+  }
+}
+
+function popNavHistory(count = 1): void {
+  const n = Math.min(count, appState.historyDepth);
+  if (n <= 0) return;
+  appState.historyDepth -= n;
+  appState.unconfirmedPush = false;
+  appState.ignorePopCount += 1;
+  try {
+    if (n === 1) {
+      window.history.back();
+    } else {
+      window.history.go(-n);
+    }
+  } catch {
+    appState.ignorePopCount = Math.max(0, appState.ignorePopCount - 1);
+  }
+}
+
+window.addEventListener('popstate', () => {
+  if (appState.ignorePopCount > 0) {
+    appState.ignorePopCount--;
+    return;
+  }
+  if (appState.historyDepth <= 0) return;
+  appState.historyDepth--;
+  appState.unconfirmedPush = false;
+
+  if (appState.transport && appState.screen?.backToken !== undefined && !appState.busyMessage) {
+    handleBack(false);
+  }
+});
+
 function clearPending(): void {
   window.clearTimeout(appState.pendingTimer);
   appState.pendingAction = null;
@@ -138,6 +183,9 @@ const parser = new ProtocolParser((ev: ProtocolEvent) => {
       break;
     case 'toast':
       clearPending();
+      if (appState.unconfirmedPush) {
+        popNavHistory(1);
+      }
       if (appState.busyMessage) {
         appState.busyMessage = null;
         render();
@@ -149,6 +197,9 @@ const parser = new ProtocolParser((ev: ProtocolEvent) => {
       break;
     case 'error':
       clearPending();
+      if (appState.unconfirmedPush) {
+        popNavHistory(1);
+      }
       if (appState.busyMessage) {
         appState.busyMessage = null;
       }
@@ -165,7 +216,20 @@ const parser = new ProtocolParser((ev: ProtocolEvent) => {
       if (daysEl && daysEl.kind === 'input') {
         appState.daysDraft = /^[01]{7}$/.test(daysEl.value || '') ? daysEl.value! : '0000000';
       }
+      const prevTitle = appState.screen?.title;
+      const prevKind = appState.screen?.kind;
       appState.screen = ev.screen;
+      if (ev.screen.backToken === undefined) {
+        if (appState.historyDepth > 0) {
+          popNavHistory(appState.historyDepth);
+        }
+        appState.unconfirmedPush = false;
+      } else if (appState.unconfirmedPush && ev.screen.title === prevTitle && ev.screen.kind === prevKind) {
+        // Stayed on the exact same screen (e.g. validation error re-render)
+        popNavHistory(1);
+      } else {
+        appState.unconfirmedPush = false;
+      }
       render();
       break;
     }
@@ -214,6 +278,7 @@ async function connectBle(): Promise<void> {
         onDisconnect: () => {
           addLog('sys', 'Device disconnected');
           clearPending();
+          popNavHistory(appState.historyDepth);
           appState.transport = null;
           appState.screen = null;
           appState.busyMessage = null;
@@ -247,6 +312,7 @@ function startDemo(): void {
     onData: (text) => parser.feed(text),
     onTxLog: (line) => addLog('tx', line === '' ? '(empty line / cancel)' : line),
     onDisconnect: () => {
+      popNavHistory(appState.historyDepth);
       appState.transport = null;
       appState.screen = null;
       appState.busyMessage = null;
@@ -261,6 +327,7 @@ function startDemo(): void {
 async function disconnect(): Promise<void> {
   const t = appState.transport;
   clearPending();
+  popNavHistory(appState.historyDepth);
   appState.transport = null;
   appState.screen = null;
   appState.busyMessage = null;
@@ -283,9 +350,12 @@ async function sendToken(token: string): Promise<void> {
   }
 }
 
-function handleBack(): void {
+function handleBack(popHistory = true): void {
   const screen = appState.screen;
   if (!screen || screen.backToken === undefined || appState.pendingAction) return;
+  if (popHistory && appState.historyDepth > 0) {
+    popNavHistory(1);
+  }
   setPending('back', screen.backToken);
   render();
   void sendToken(screen.backToken);
@@ -301,6 +371,9 @@ function handleItemClick(item: ItemElement): void {
     };
     render();
     return;
+  }
+  if (!item.style) {
+    pushNavHistory();
   }
   setPending('item', item.token);
   render();
@@ -322,6 +395,11 @@ function handleDirectTokenClick(kind: 'toggle' | 'pick' | 'ap', token: string): 
         el.selected = el.token === token;
       }
     }
+    if (appState.historyDepth > 0) {
+      popNavHistory(1);
+    }
+  } else if (kind === 'ap') {
+    pushNavHistory();
   }
 
   setPending(kind, token);
@@ -1041,7 +1119,7 @@ function renderConnectedView(): string {
               <span class="hidden sm:inline-flex text-[11px] font-semibold px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">${transport.profile}</span>
               <button data-action="toggle-log" class="w-8 h-8 rounded-xl border ${appState.showLog ? 'border-sky-500 text-sky-500' : 'border-slate-200 dark:border-slate-800 text-slate-500'} flex items-center justify-center text-xs font-mono hover:border-sky-500 transition" title="Developer Wire Log">&gt;_</button>
               <button data-action="toggle-theme" class="w-8 h-8 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-center text-xs hover:border-sky-500 transition" title="Toggle theme">${appState.darkMode ? '☀️' : '🌙'}</button>
-              <button data-action="disconnect" class="px-2.5 h-8 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:border-rose-500 hover:text-rose-500 transition">Exit</button>
+              <button data-action="disconnect" class="px-2.5 h-8 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:border-rose-500 hover:text-rose-500 transition">Disconnect</button>
             </div>
           </header>
 
@@ -1120,6 +1198,7 @@ function bindEvents(root: HTMLElement): void {
           if (appState.confirmModal) {
             const tok = appState.confirmModal.token;
             appState.confirmModal = null;
+            pushNavHistory();
             setPending('item', tok);
             render();
             void sendToken(tok);
