@@ -2,6 +2,8 @@
 
 **Modern, firmware-driven graphical setup UI over BLE UART for ESP32 & Arduino (JDY-23) — powered by a zero-install Web Bluetooth PWA.**
 
+<img width="342" height="343" alt="image" src="https://github.com/user-attachments/assets/096ce886-0510-4a0f-973d-cdb485b6bc9e" />
+
 > **Live App (no install or setup required):** **[https://toogooda.github.io/BLESerialUI/](https://toogooda.github.io/BLESerialUI/)**  
 > Open in **Chrome** (Android) or **Edge / Chrome** (Windows) — includes an offline install option and a built-in Interactive Demo.
 
