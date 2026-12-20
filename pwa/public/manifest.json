@@ -1,10 +1,14 @@
 {
+  "id": "/BLESerialUI/",
   "name": "BLESerialUI Device Setup",
   "short_name": "BLESerialUI",
   "description": "Graphical Bluetooth LE setup utility for ESP32 and Arduino JDY-23 devices.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
+  "launch_handler": {
+    "client_mode": ["navigate-existing", "auto"]
+  },
   "background_color": "#0b1120",
   "theme_color": "#0284c7",
   "icons": [
