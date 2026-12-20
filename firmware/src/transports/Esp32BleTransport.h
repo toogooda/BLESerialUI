@@ -29,6 +29,7 @@ public:
   explicit Esp32BleTransport(const char* deviceName = "BLESerialUI",
                              uint16_t chunkDelayMs = 12);
 
+  void setDeviceName(const char* deviceName);
   void begin();
   void end();
   bool isActive() const { return _active; }
