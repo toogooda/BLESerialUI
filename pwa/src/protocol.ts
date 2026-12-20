@@ -59,7 +59,7 @@ export interface PickElement {
 
 export interface InputElement {
   kind: 'input';
-  inputType: 'text' | 'number' | 'password' | 'pin' | 'date' | 'time' | 'days';
+  inputType: 'text' | 'number' | 'password' | 'pin' | 'date' | 'time' | 'days' | 'ip';
   value?: string;
   len?: number;
   min?: number;
@@ -73,7 +73,7 @@ export interface InputElement {
   placeholder?: string;
 }
 
-export type FieldType = 'text' | 'number' | 'password' | 'toggle' | 'pin' | 'date' | 'time' | 'days';
+export type FieldType = 'text' | 'number' | 'password' | 'toggle' | 'pin' | 'date' | 'time' | 'days' | 'ip';
 
 export interface FieldElement {
   kind: 'field';
@@ -405,7 +405,7 @@ export class ProtocolParser {
         if (!this.draft) break;
         const parts = splitFields(rest);
         const rawType = (parts[0] || 'text').toLowerCase();
-        const validTypes = ['text', 'number', 'password', 'pin', 'date', 'time', 'days'] as const;
+        const validTypes = ['text', 'number', 'password', 'pin', 'date', 'time', 'days', 'ip'] as const;
         const inputType = (validTypes as readonly string[]).includes(rawType)
           ? (rawType as InputElement['inputType'])
           : 'text';
@@ -433,7 +433,7 @@ export class ProtocolParser {
         const parts = splitFields(rest);
         if (parts.length < 3) break;
         const rawType = (parts[2] || 'text').toLowerCase();
-        const validTypes: readonly FieldType[] = ['text', 'number', 'password', 'toggle', 'pin', 'date', 'time', 'days'];
+        const validTypes: readonly FieldType[] = ['text', 'number', 'password', 'toggle', 'pin', 'date', 'time', 'days', 'ip'];
         const fieldType: FieldType = (validTypes as readonly string[]).includes(rawType)
           ? (rawType as FieldType)
           : 'text';

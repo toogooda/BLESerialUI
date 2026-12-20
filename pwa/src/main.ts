@@ -26,7 +26,7 @@ interface LogEntry {
   time: string;
 }
 
-const APP_VERSION = 'v1.3.0';
+const APP_VERSION = 'v1.4.0';
 const urlParams = new URLSearchParams(window.location.search);
 const qrPrefix = urlParams.get('prefix')?.trim() || '';
 const qrTitle = urlParams.get('title')?.trim() || 'BLESerialUI';
@@ -540,6 +540,17 @@ function formatDaysSummary(bits: string): string {
   return names.filter((_, i) => bits[i] === '1').join(', ');
 }
 
+function splitIpOctets(val: string | undefined): [string, string, string, string] {
+  const parts = (val || '').trim().split('.');
+  return [parts[0] || '', parts[1] || '', parts[2] || '', parts[3] || ''];
+}
+
+function isValidIpv4(val: string): boolean {
+  const parts = val.trim().split('.');
+  if (parts.length !== 4) return false;
+  return parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) >= 0 && Number(p) <= 255);
+}
+
 function renderInputForm(input: InputElement): string {
   const val = escapeHtml(input.value ?? '');
   const unit = input.unit ? `<span class="text-sm font-medium text-slate-500 dark:text-slate-400">${escapeHtml(input.unit)}</span>` : '';
@@ -618,6 +629,30 @@ function renderInputForm(input: InputElement): string {
         </div>
         <button type="submit" ${isBusy ? 'disabled' : ''} class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 text-white font-semibold text-sm shadow-lg shadow-sky-500/20 hover:brightness-105 active:scale-[0.99] transition disabled:opacity-60 flex items-center justify-center gap-2">
           ${isBusy ? '<span class="w-4 h-4 rounded-full border-2 border-white/40 border-t-white animate-spin"></span><span>Saving…</span>' : '<span>Save Time</span>'}
+        </button>
+      </form>`;
+  }
+
+  if (input.inputType === 'ip') {
+    const isBusy = appState.pendingAction?.kind === 'submit';
+    const octets = splitIpOctets(input.value);
+    return `
+      <form data-form="ip-input" class="space-y-4">
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-4">
+          <div class="flex items-center justify-between gap-1.5" data-ip-group="prompt">
+            ${octets
+              .map(
+                (o, i) => `
+                <input type="text" inputmode="numeric" maxlength="3" value="${escapeHtml(o)}"
+                  data-ip-octet="prompt" data-ip-idx="${i}" placeholder="0" aria-label="IP octet ${i + 1}"
+                  class="w-full min-w-0 text-center text-lg font-bold tabular-nums py-2.5 px-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:border-sky-500 outline-none transition" />
+                ${i < 3 ? '<span class="text-lg font-bold text-slate-400 select-none">.</span>' : ''}`
+              )
+              .join('')}
+          </div>
+        </div>
+        <button type="submit" ${isBusy ? 'disabled' : ''} class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 text-white font-semibold text-sm shadow-lg shadow-sky-500/20 hover:brightness-105 active:scale-[0.99] transition disabled:opacity-60 flex items-center justify-center gap-2">
+          ${isBusy ? '<span class="w-4 h-4 rounded-full border-2 border-white/40 border-t-white animate-spin"></span><span>Saving…</span>' : '<span>Save IP Address</span>'}
         </button>
       </form>`;
   }
@@ -961,6 +996,25 @@ function renderFormField(field: FieldElement): string {
             value="${escapeHtml(initialNum)}"
             class="flex-1 min-w-0 text-center text-lg font-bold bg-transparent outline-none tabular-nums" />
           <button type="button" data-form-step-field="${fid}" data-form-step="${step}" class="w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base font-semibold hover:border-sky-500 active:scale-95 transition shrink-0">+</button>
+        </div>
+      </div>`;
+  }
+
+  if (field.fieldType === 'ip') {
+    const octets = splitIpOctets(draftVal);
+    return `
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-3.5 py-2.5 space-y-2">
+        <span class="block text-xs font-semibold text-slate-600 dark:text-slate-300">${label}</span>
+        <div class="flex items-center justify-between gap-1.5" data-ip-group="fld_${fid}">
+          ${octets
+            .map(
+              (o, i) => `
+              <input type="text" inputmode="numeric" maxlength="3" value="${escapeHtml(o)}"
+                data-ip-octet="fld_${fid}" data-ip-field="${fid}" data-ip-idx="${i}" placeholder="0" aria-label="${label} octet ${i + 1}"
+                class="w-full min-w-0 text-center text-sm font-bold tabular-nums py-2 px-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:border-sky-500 outline-none transition" />
+              ${i < 3 ? '<span class="text-base font-bold text-slate-400 select-none">.</span>' : ''}`
+            )
+            .join('')}
         </div>
       </div>`;
   }
@@ -1525,10 +1579,81 @@ function bindEvents(root: HTMLElement): void {
     });
   }
 
+  // Wire 4-octet IPv4 box groups (works for both standalone @input ip and @form @field ip)
+  const wireIpGroup = (groupKey: string, onValueChange?: (ipStr: string) => void): (() => string) => {
+    const boxes = Array.from(
+      root.querySelectorAll<HTMLInputElement>(`[data-ip-octet="${CSS.escape(groupKey)}"]`)
+    );
+    const readIp = (): string => boxes.map((b) => b.value.replace(/\D/g, '')).join('.');
+    boxes.forEach((box, idx) => {
+      box.addEventListener('keydown', (ev) => {
+        if (ev.key === '.' && idx < 3) {
+          ev.preventDefault();
+          boxes[idx + 1]?.focus();
+          boxes[idx + 1]?.select();
+        } else if (ev.key === 'Backspace' && box.value === '' && idx > 0) {
+          ev.preventDefault();
+          boxes[idx - 1]?.focus();
+        }
+      });
+      box.addEventListener('paste', (ev) => {
+        const text = ev.clipboardData?.getData('text')?.trim() || '';
+        const parts = text.split('.');
+        if (parts.length === 4 && parts.every((p) => /^\d{1,3}$/.test(p))) {
+          ev.preventDefault();
+          parts.forEach((p, j) => {
+            if (boxes[j]) boxes[j].value = String(Math.min(255, Number(p)));
+          });
+          onValueChange?.(readIp());
+          boxes[3]?.focus();
+        }
+      });
+      box.addEventListener('input', () => {
+        let digits = box.value.replace(/\D/g, '').slice(0, 3);
+        if (digits !== '' && Number(digits) > 255) digits = '255';
+        if (box.value !== digits) box.value = digits;
+        onValueChange?.(readIp());
+        if (digits.length === 3 && idx < 3) {
+          boxes[idx + 1]?.focus();
+          boxes[idx + 1]?.select();
+        }
+      });
+    });
+    return readIp;
+  };
+
+  // Standalone @input ip form
+  const ipPromptForm = root.querySelector<HTMLFormElement>('[data-form="ip-input"]');
+  if (ipPromptForm) {
+    const readPromptIp = wireIpGroup('prompt');
+    const firstBox = root.querySelector<HTMLInputElement>('[data-ip-octet="prompt"][data-ip-idx="0"]');
+    firstBox?.focus();
+    ipPromptForm.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      if (appState.pendingAction) return;
+      const ipVal = readPromptIp();
+      if (!isValidIpv4(ipVal)) {
+        showBanner('error', 'Enter a valid IPv4 address (0–255 in all 4 boxes).');
+        return;
+      }
+      setPending('submit', ipVal);
+      render();
+      void sendToken(ipVal);
+    });
+  }
+
   // Multi-field @form handlers (in-place updates so typing in other fields is never lost)
   const multiForm = root.querySelector<HTMLFormElement>('[data-form="multi-field"]');
   if (multiForm && appState.screen?.kind === 'form') {
     const formFields = appState.screen.elements.filter((e): e is FieldElement => e.kind === 'field');
+
+    for (const f of formFields) {
+      if (f.fieldType === 'ip') {
+        wireIpGroup(`fld_${f.id}`, (ipStr) => {
+          appState.formDraft[f.id] = ipStr;
+        });
+      }
+    }
 
     multiForm.querySelectorAll<HTMLInputElement>('[data-form-field]').forEach((inp) => {
       const fid = inp.dataset.formField;
@@ -1665,6 +1790,20 @@ function bindEvents(root: HTMLElement): void {
           showBanner('error', `Choose a valid time for ${f.label}.`);
           inp?.focus();
           return;
+        }
+        if (f.fieldType === 'ip') {
+          const ipBoxes = Array.from(
+            multiForm.querySelectorAll<HTMLInputElement>(`[data-ip-octet="fld_${CSS.escape(f.id)}"]`)
+          );
+          const ipJoined = ipBoxes.map((b) => b.value.replace(/\D/g, '')).join('.');
+          appState.formDraft[f.id] = ipJoined;
+          if (!isValidIpv4(ipJoined)) {
+            showBanner('error', `Enter a valid IPv4 address for ${f.label}.`);
+            ipBoxes[0]?.focus();
+            return;
+          }
+          pairs.push({ id: f.id, value: ipJoined });
+          continue;
         }
 
         pairs.push({ id: f.id, value: trimmed });

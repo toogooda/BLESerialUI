@@ -263,6 +263,23 @@ void BLESerialMenu::days(const char* label, uint8_t& dayMask,
   }
 }
 
+void BLESerialMenu::ip(const char* label, char* buf, size_t bufSize, const char* hintText) {
+  if (!buf || bufSize < 16) return;
+  Entry e;
+  memset(&e, 0, sizeof(e));
+  e.kind = EntryKind::Ip;
+  e.label = label;
+  e.hintText = hintText;
+  e.target.strPtr = buf;
+  e.bufSize = bufSize;
+  uint8_t tok = 0;
+  if (addEntry(e, tok)) {
+    char tokStr[6];
+    snprintf(tokStr, sizeof(tokStr), "%u", tok);
+    _ui.item(tokStr, label, hintText, buf[0] ? buf : "(unset)");
+  }
+}
+
 void BLESerialMenu::pick(const char* label, int& index, const char* const* options, uint8_t count,
                          const char* hintText) {
   Entry e;
@@ -377,6 +394,15 @@ void BLESerialMenu::executeEntry(uint8_t index) {
         if (_ui.promptDays(e.label, e.hintText, *(e.target.maskPtr))) {
           _ui.notifySettingChanged();
           _ui.toast("Days saved");
+        }
+      }
+      break;
+
+    case EntryKind::Ip:
+      if (e.target.strPtr) {
+        if (_ui.promptIp(e.label, e.hintText, e.target.strPtr, e.bufSize)) {
+          _ui.notifySettingChanged();
+          _ui.toast("IP saved");
         }
       }
       break;
@@ -776,6 +802,22 @@ void BLESerialForm::days(const char* label, uint8_t& dayMask) {
   }
 }
 
+void BLESerialForm::ip(const char* label, char* buf, size_t bufSize) {
+  if (!buf || bufSize < 16) return;
+  Field f;
+  memset(&f, 0, sizeof(f));
+  f.kind = FieldKind::Ip;
+  f.label = label;
+  f.target.strPtr = buf;
+  f.bufSize = bufSize;
+  uint8_t id = 0;
+  if (addField(f, id)) {
+    char idStr[6];
+    snprintf(idStr, sizeof(idStr), "%u", id);
+    _ui.fieldIp(idStr, label, buf);
+  }
+}
+
 bool BLESerialForm::applyFieldValue(uint8_t index, const char* val) {
   if (index >= _count || !val) return false;
   Field& f = _fields[index];
@@ -867,6 +909,14 @@ bool BLESerialForm::applyFieldValue(uint8_t index, const char* val) {
       if (f.target.maskPtr) *(f.target.maskPtr) = nextMask;
       return true;
     }
+
+    case FieldKind::Ip:
+      if (!BLESerialUI::isValidIpv4(val)) return false;
+      if (f.target.strPtr && f.bufSize >= 16) {
+        strncpy(f.target.strPtr, val, f.bufSize - 1);
+        f.target.strPtr[f.bufSize - 1] = '\0';
+      }
+      return true;
   }
   return false;
 }
@@ -894,6 +944,8 @@ bool BLESerialForm::editFieldTextMode(uint8_t index) {
       return _ui.promptTime(f.label, nullptr, f.target.strPtr, f.bufSize);
     case FieldKind::Days:
       return f.target.maskPtr && _ui.promptDays(f.label, nullptr, *(f.target.maskPtr));
+    case FieldKind::Ip:
+      return _ui.promptIp(f.label, nullptr, f.target.strPtr, f.bufSize);
   }
   return false;
 }
@@ -1395,6 +1447,25 @@ void BLESerialUI::inputDays(uint8_t dayMask) {
   }
 }
 
+void BLESerialUI::inputIp(const char* currentVal) {
+  if (_richMode) {
+    txF(F("@input ip"));
+    if (currentVal && *currentVal) {
+      txF(F(" | value:"));
+      txEscaped(currentVal);
+    }
+    txChar('\n');
+  } else {
+    txF(F("IPv4 address"));
+    if (currentVal && *currentVal) {
+      txF(F(" ["));
+      txStr(currentVal);
+      txChar(']');
+    }
+    txF(F(" (blank=cancel):\n> "));
+  }
+}
+
 void BLESerialUI::inputNumber(int currentVal, int minVal, int maxVal, int step, const char* unit) {
   char buf[48];
   if (_richMode) {
@@ -1747,6 +1818,49 @@ void BLESerialUI::fieldDays(const char* id, const char* label, uint8_t dayMask) 
     txF(F(": "));
     txLine(badge);
   }
+}
+
+void BLESerialUI::fieldIp(const char* id, const char* label, const char* currentVal) {
+  if (_richMode) {
+    txF(F("@field "));
+    txEscaped(id ? id : "1");
+    txF(F(" | "));
+    txEscaped(label ? label : "");
+    txF(F(" | ip"));
+    if (currentVal && *currentVal) {
+      txF(F(" | value:"));
+      txEscaped(currentVal);
+    }
+    txChar('\n');
+  } else {
+    txChar('[');
+    txStr(id ? id : "1");
+    txF(F("] "));
+    txStr(label ? label : "");
+    txF(F(": "));
+    txLine((currentVal && *currentVal) ? currentVal : "(unset)");
+  }
+}
+
+bool BLESerialUI::isValidIpv4(const char* ipStr) {
+  if (!ipStr || !*ipStr) return false;
+  const char* p = ipStr;
+  for (uint8_t oct = 0; oct < 4; ++oct) {
+    if (*p < '0' || *p > '9') return false;
+    int val = 0;
+    uint8_t digits = 0;
+    while (*p >= '0' && *p <= '9') {
+      val = val * 10 + (*p - '0');
+      digits++;
+      if (digits > 3 || val > 255) return false;
+      p++;
+    }
+    if (oct < 3) {
+      if (*p != '.') return false;
+      p++;
+    }
+  }
+  return (*p == '\0');
 }
 
 bool BLESerialUI::parseSetLine(const char* line, char* outId, size_t idSize, char* outVal, size_t valSize) {
@@ -2192,6 +2306,30 @@ bool BLESerialUI::promptDays(const char* title, const char* hintText, uint8_t& d
       continue;
     }
     dayMask = nextMask;
+    return true;
+  }
+  return false;
+}
+
+bool BLESerialUI::promptIp(const char* title, const char* hintText, char* buf, size_t bufSize) {
+  if (!buf || bufSize < 16) return false;
+  char line[BLESERIALUI_LINE_BUF];
+  while (_transport.isConnected()) {
+    beginPrompt(title, "");
+    if (hintText && *hintText) hint(hintText);
+    inputIp(buf);
+    endScreen();
+
+    BLESerialReadResult res = waitLine(line, sizeof(line));
+    if (res == BLESerialReadResult::UpgradedToRich) continue;
+    if (res != BLESerialReadResult::Ok) return false;
+
+    if (!isValidIpv4(line)) {
+      errorF(F("Enter a valid IPv4 address"));
+      continue;
+    }
+    strncpy(buf, line, bufSize - 1);
+    buf[bufSize - 1] = '\0';
     return true;
   }
   return false;

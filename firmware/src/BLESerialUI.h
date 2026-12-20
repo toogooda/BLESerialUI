@@ -126,6 +126,9 @@ public:
   void days(const char* label, uint8_t& dayMask,
             const char* hintText = nullptr);
 
+  void ip(const char* label, char* buf, size_t bufSize,
+          const char* hintText = nullptr);
+
   void pick(const char* label, int& index, const char* const* options, uint8_t count,
             const char* hintText = nullptr);
 
@@ -145,6 +148,7 @@ private:
     Date,
     Time,
     Days,
+    Ip,
     Pick
   };
 
@@ -202,6 +206,7 @@ public:
   void date(const char* label, char* buf, size_t bufSize, const char* minDate = nullptr, const char* maxDate = nullptr);
   void time(const char* label, char* buf, size_t bufSize);
   void days(const char* label, uint8_t& dayMask);
+  void ip(const char* label, char* buf, size_t bufSize);
 
 private:
   friend class BLESerialUI;
@@ -215,7 +220,8 @@ private:
     Pin,
     Date,
     Time,
-    Days
+    Days,
+    Ip
   };
 
   struct Field {
@@ -312,6 +318,7 @@ public:
   void inputDate(const char* currentVal = nullptr, const char* minDate = nullptr, const char* maxDate = nullptr);
   void inputTime(const char* currentVal = nullptr);
   void inputDays(uint8_t dayMask);
+  void inputIp(const char* currentVal = nullptr);
   void inputNumber(int currentVal, int minVal, int maxVal, int step = 1, const char* unit = nullptr);
   void inputFloat(float currentVal, float minVal, float maxVal, float step = 0.1f, uint8_t decimals = 1, const char* unit = nullptr);
 
@@ -325,6 +332,7 @@ public:
   void fieldDate(const char* id, const char* label, const char* currentVal = nullptr, const char* minDate = nullptr, const char* maxDate = nullptr);
   void fieldTime(const char* id, const char* label, const char* currentVal = nullptr);
   void fieldDays(const char* id, const char* label, uint8_t dayMask);
+  void fieldIp(const char* id, const char* label, const char* currentVal = nullptr);
 
   // Parses "@set <id> | <value>" (unescaping \| -> |). Returns true if matched.
   static bool parseSetLine(const char* line, char* outId, size_t idSize, char* outVal, size_t valSize);
@@ -355,11 +363,13 @@ public:
   bool promptDate(const char* title, const char* hintText, char* buf, size_t bufSize, const char* minDate = nullptr, const char* maxDate = nullptr);
   bool promptTime(const char* title, const char* hintText, char* buf, size_t bufSize);
   bool promptDays(const char* title, const char* hintText, uint8_t& dayMask);
+  bool promptIp(const char* title, const char* hintText, char* buf, size_t bufSize);
   bool promptNumber(const char* title, const char* hintText, int& value, int minVal, int maxVal, const char* unit = nullptr, int step = 1);
   bool promptFloat(const char* title, const char* hintText, float& value, float minVal, float maxVal, const char* unit = nullptr, float step = 0.1f, uint8_t decimals = 1);
   bool promptPick(const char* title, const char* hintText, int& index, const char* const* options, uint8_t count);
 
   static void formatDaysBadge(uint8_t dayMask, char* outBuf, size_t outSize);
+  static bool isValidIpv4(const char* ipStr);
 
   // --- Key-less line reader (automatically handles late "@UI 1" upgrade) ---
   BLESerialReadResult waitLine(char* buf, size_t bufSize, uint32_t timeoutMs = 0);
