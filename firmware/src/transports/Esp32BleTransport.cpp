@@ -161,43 +161,58 @@ void Esp32BleTransport::begin() {
 #if defined(BLESERIALUI_USE_NIMBLE)
   if (!_txCb) _txCb = new TxCallbacks(this);
 
-  NimBLEDevice::init(_deviceName);
-  NimBLEDevice::setMTU(185);
+  if (!_initialized) {
+    NimBLEDevice::init(_deviceName);
+    NimBLEDevice::setMTU(185);
 
-  _server = NimBLEDevice::createServer();
+    _server = NimBLEDevice::createServer();
 #if defined(BLESERIALUI_NIMBLE_V2)
-  _server->setCallbacks(_serverCb);
+    _server->setCallbacks(_serverCb);
 #else
-  // Pass deleteCallbacks=false so Esp32BleTransport owns _serverCb across deinit/reinit cycles
-  _server->setCallbacks(_serverCb, false);
+    // Pass deleteCallbacks=false so Esp32BleTransport owns _serverCb, and
+    // disable built-in auto-advertise so end() stays quiet after disconnect.
+    _server->setCallbacks(_serverCb, false);
+    _server->advertiseOnDisconnect(false);
 #endif
 
-  _service = _server->createService(BLESERIALUI_NUS_SERVICE_UUID);
+    _service = _server->createService(BLESERIALUI_NUS_SERVICE_UUID);
 
-  _rxChar = _service->createCharacteristic(
-    BLESERIALUI_NUS_RX_UUID,
-    NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR
-  );
-  _rxChar->setCallbacks(_rxCb);
+    _rxChar = _service->createCharacteristic(
+      BLESERIALUI_NUS_RX_UUID,
+      NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR
+    );
+    _rxChar->setCallbacks(_rxCb);
 
-  _txChar = _service->createCharacteristic(
-    BLESERIALUI_NUS_TX_UUID,
-    NIMBLE_PROPERTY::NOTIFY
-  );
-  _txChar->setCallbacks(_txCb);
+    _txChar = _service->createCharacteristic(
+      BLESERIALUI_NUS_TX_UUID,
+      NIMBLE_PROPERTY::NOTIFY
+    );
+    _txChar->setCallbacks(_txCb);
 
-  _service->start();
+    _service->start();
 
-  NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
-  adv->addServiceUUID(BLESERIALUI_NUS_SERVICE_UUID);
+    NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+    adv->addServiceUUID(BLESERIALUI_NUS_SERVICE_UUID);
 #if defined(BLESERIALUI_NIMBLE_V2)
-  adv->enableScanResponse(true);
-  adv->setName(_deviceName);
+    adv->enableScanResponse(true);
+    adv->setName(_deviceName);
 #else
-  adv->setScanResponse(true);
-  adv->setMinPreferred(0x06);
-  adv->setMaxPreferred(0x12);
+    adv->setScanResponse(true);
+    adv->setMinPreferred(0x06);
+    adv->setMaxPreferred(0x12);
 #endif
+    _initialized = true;
+  } else {
+    NimBLEDevice::setDeviceName(_deviceName);
+#if defined(BLESERIALUI_NIMBLE_V2)
+    NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+    if (adv) adv->setName(_deviceName);
+#endif
+  }
+
+  _connected = false;
+  _subscribed = false;
+  _active = true;
   NimBLEDevice::startAdvertising();
 #else
   BLEDevice::init(_deviceName);
@@ -228,39 +243,45 @@ void Esp32BleTransport::begin() {
   adv->setScanResponse(true);
   adv->setMinPreferred(0x06);
   adv->setMinPreferred(0x12);
-  BLEDevice::startAdvertising();
-#endif
-
+  _connected = false;
   _subscribed = false;
   _active = true;
+  BLEDevice::startAdvertising();
+#endif
 }
 
 void Esp32BleTransport::end() {
   if (!_active) return;
   _active = false;
+#if defined(BLESERIALUI_USE_NIMBLE)
+  // Disconnect any active peer and stop advertising without calling
+  // NimBLEDevice::deinit(), avoiding the FreeRTOS timer-callout panic race
+  // and keeping repeated wake/sleep cycles instant and fragmentation-free.
+  if (_server && _connected) {
+    _server->disconnect(_connId);
+  }
   _connected = false;
   _subscribed = false;
   flushInput();
-
-#if defined(BLESERIALUI_USE_NIMBLE)
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
   if (adv && adv->isAdvertising()) {
     adv->stop();
   }
-  NimBLEDevice::deinit(true);
 #else
+  _connected = false;
+  _subscribed = false;
+  flushInput();
   if (_server) {
     BLEAdvertising* adv = _server->getAdvertising();
     if (adv) adv->stop();
   }
   BLEDevice::deinit(false);
   _txCccd = nullptr;
-#endif
-
   _server = nullptr;
   _service = nullptr;
   _txChar = nullptr;
   _rxChar = nullptr;
+#endif
 }
 
 bool Esp32BleTransport::isConnected() {

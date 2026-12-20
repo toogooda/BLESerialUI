@@ -95,6 +95,7 @@ private:
   uint16_t _connId = 0;
 
 #if defined(BLESERIALUI_USE_NIMBLE)
+  bool _initialized = false;
   NimBLEServer* _server = nullptr;
   NimBLEService* _service = nullptr;
   NimBLECharacteristic* _txChar = nullptr;
