@@ -843,9 +843,10 @@ function bindEvents(root: HTMLElement): void {
 }
 
 let didInitialWindowFit = false;
+const standaloneMq = window.matchMedia('(display-mode: standalone)');
 
 function fitStandaloneWindow(): void {
-  if (!window.matchMedia('(display-mode: standalone)').matches) return;
+  if (!standaloneMq.matches) return;
   if (window.innerWidth < 420 || window.screen.availHeight < 600) return;
 
   // Only skip when truly maximized (both width AND height fill the screen)
@@ -884,6 +885,27 @@ function fitStandaloneWindow(): void {
   }
 }
 
+function scheduleInitialWindowFit(): void {
+  for (const delayMs of [150, 450]) {
+    window.setTimeout(() => {
+      didInitialWindowFit = false;
+      fitStandaloneWindow();
+    }, delayMs);
+  }
+}
+
+standaloneMq.addEventListener('change', (ev) => {
+  if (ev.matches) {
+    scheduleInitialWindowFit();
+  }
+});
+
+window.addEventListener('appinstalled', () => {
+  appState.deferredInstall = null;
+  render();
+  scheduleInitialWindowFit();
+});
+
 function render(): void {
   const root = document.getElementById('app');
   if (!root) return;
@@ -908,9 +930,4 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 document.title = qrTitle;
 initTheme();
 render();
-window.addEventListener('load', () => {
-  window.setTimeout(() => {
-    didInitialWindowFit = false;
-    fitStandaloneWindow();
-  }, 120);
-});
+window.addEventListener('load', scheduleInitialWindowFit);
