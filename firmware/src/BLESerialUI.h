@@ -30,6 +30,18 @@
   #endif
 #endif
 
+// Day-of-week bitmask flags (Mon = bit 0 .. Sun = bit 6)
+#define BLESERIALUI_MON      0x01
+#define BLESERIALUI_TUE      0x02
+#define BLESERIALUI_WED      0x04
+#define BLESERIALUI_THU      0x08
+#define BLESERIALUI_FRI      0x10
+#define BLESERIALUI_SAT      0x20
+#define BLESERIALUI_SUN      0x40
+#define BLESERIALUI_WEEKDAYS 0x1F
+#define BLESERIALUI_WEEKENDS 0x60
+#define BLESERIALUI_EVERYDAY 0x7F
+
 class BLESerialUI;
 class BLESerialMenu;
 
@@ -54,6 +66,7 @@ public:
   explicit BLESerialMenu(BLESerialUI& ui);
 
   // Read-only elements
+  void section(const char* heading);
   void info(const char* label, const char* value);
   void hint(const char* text);
   void link(const char* label, const char* url);
@@ -85,6 +98,18 @@ public:
   void password(const char* label, char* buf, size_t bufSize,
                 uint8_t minLen = 0, uint8_t maxLen = 0, const char* hintText = nullptr);
 
+  void pin(const char* label, char* buf, size_t bufSize,
+           uint8_t fixedLen = 4, const char* hintText = nullptr);
+
+  void date(const char* label, char* buf, size_t bufSize,
+            const char* hintText = nullptr);
+
+  void time(const char* label, char* buf, size_t bufSize,
+            const char* hintText = nullptr);
+
+  void days(const char* label, uint8_t& dayMask,
+            const char* hintText = nullptr);
+
   void pick(const char* label, int& index, const char* const* options, uint8_t count,
             const char* hintText = nullptr);
 
@@ -100,6 +125,10 @@ private:
     FloatNumber,
     Text,
     Password,
+    Pin,
+    Date,
+    Time,
+    Days,
     Pick
   };
 
@@ -116,6 +145,7 @@ private:
       int* intPtr;
       float* floatPtr;
       char* strPtr;
+      uint8_t* maskPtr;
     } target;
     const char* const* options;
     size_t bufSize;
@@ -170,6 +200,7 @@ public:
   void beginPrompt(const char* title, const char* backToken = "");
   void beginWifi(const char* title, const char* backToken = "b", const char* currentSsid = nullptr);
 
+  void section(const char* heading);
   void info(const char* label, const char* value);
   void hint(const char* text);
   void link(const char* label, const char* url);
@@ -183,6 +214,10 @@ public:
 
   void inputText(const char* currentVal = nullptr, uint8_t minLen = 0, uint8_t maxLen = 0, const char* placeholder = nullptr);
   void inputPassword(uint8_t minLen = 0, uint8_t maxLen = 0, const char* placeholder = nullptr);
+  void inputPin(uint8_t fixedLen = 4, uint8_t minLen = 0, uint8_t maxLen = 0);
+  void inputDate(const char* currentVal = nullptr, const char* minDate = nullptr, const char* maxDate = nullptr);
+  void inputTime(const char* currentVal = nullptr);
+  void inputDays(uint8_t dayMask);
   void inputNumber(int currentVal, int minVal, int maxVal, int step = 1, const char* unit = nullptr);
   void inputFloat(float currentVal, float minVal, float maxVal, float step = 0.1f, uint8_t decimals = 1, const char* unit = nullptr);
 
@@ -197,9 +232,16 @@ public:
   // --- Standalone prompt helpers (work identically in Rich & Text modes) ---
   bool promptText(const char* title, const char* hintText, char* buf, size_t bufSize, uint8_t minLen = 0);
   bool promptPassword(const char* title, const char* hintText, char* buf, size_t bufSize, uint8_t minLen = 0, uint8_t maxLen = 0);
+  bool promptPin(const char* title, const char* hintText, char* buf, size_t bufSize, uint8_t fixedLen = 4, uint8_t minLen = 0, uint8_t maxLen = 0);
+  bool requirePin(const char* title, const char* expectedPin, uint8_t maxAttempts = 3, const char* hintText = nullptr);
+  bool promptDate(const char* title, const char* hintText, char* buf, size_t bufSize, const char* minDate = nullptr, const char* maxDate = nullptr);
+  bool promptTime(const char* title, const char* hintText, char* buf, size_t bufSize);
+  bool promptDays(const char* title, const char* hintText, uint8_t& dayMask);
   bool promptNumber(const char* title, const char* hintText, int& value, int minVal, int maxVal, const char* unit = nullptr, int step = 1);
   bool promptFloat(const char* title, const char* hintText, float& value, float minVal, float maxVal, const char* unit = nullptr, float step = 0.1f, uint8_t decimals = 1);
   bool promptPick(const char* title, const char* hintText, int& index, const char* const* options, uint8_t count);
+
+  static void formatDaysBadge(uint8_t dayMask, char* outBuf, size_t outSize);
 
   // --- Key-less line reader (automatically handles late "@UI 1" upgrade) ---
   BLESerialReadResult waitLine(char* buf, size_t bufSize, uint32_t timeoutMs = 0);
@@ -207,9 +249,12 @@ public:
 private:
   void txChar(char c);
   void txStr(const char* s);
+  void txF(const __FlashStringHelper* s);
   void txEscaped(const char* s);
   void txLine(const char* s);
   void txFlush();
+  void errorF(const __FlashStringHelper* msg);
+  void toastF(const __FlashStringHelper* msg);
   bool isHandshakeCommand(const char* line);
   void trimLine(char* s);
 

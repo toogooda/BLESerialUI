@@ -1,6 +1,6 @@
 import type { SerialTransport, TransportCallbacks } from './ble';
 
-const NIGHT_MODES = ['Off', 'Dusk to Dawn', 'Scheduled (22:00-06:00)'];
+const NIGHT_MODES = ['Off', 'Dusk to Dawn', 'Scheduled'];
 const FORCE_LEVELS = ['Low (Light gate)', 'Medium (Standard)', 'High (Heavy gate)'];
 const WIFI_APS = [
   { ssid: 'HomeNet', rssi: -52, sec: 'wpa' },
@@ -12,19 +12,34 @@ type DemoScreenId =
   | 'main'
   | 'gate'
   | 'autoclose'
+  | 'schedule'
   | 'motor'
   | 'edit_delay'
   | 'edit_night'
+  | 'edit_days'
+  | 'edit_open_time'
+  | 'edit_close_time'
+  | 'edit_holiday_date'
   | 'edit_force'
   | 'edit_softstop'
   | 'edit_pin'
+  | 'reset_pin_guard'
   | 'wifi'
   | 'wifi_manual'
   | 'wifi_pass'
   | 'wifi_done';
 
+function formatDaysLabel(bits: string): string {
+  if (bits === '1111111') return 'Every day';
+  if (bits === '1111100') return 'Weekdays';
+  if (bits === '0000011') return 'Weekends';
+  if (bits === '0000000') return 'None';
+  const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  return names.filter((_, i) => bits[i] === '1').join(', ');
+}
+
 /**
- * In-browser hardware simulator that speaks the exact BLESerialUI v1 wire protocol,
+ * In-browser hardware simulator that speaks the exact BLESerialUI v1.1 wire protocol,
  * letting users test the real parser and renderer with zero hardware attached.
  */
 export class DemoTransport implements SerialTransport {
@@ -33,6 +48,7 @@ export class DemoTransport implements SerialTransport {
   private connected = true;
   private readonly callbacks: TransportCallbacks;
   private stack: DemoScreenId[] = ['main'];
+  private pinAttemptsLeft = 3;
 
   private state = {
     gateStatus: 'Closed',
@@ -42,6 +58,10 @@ export class DemoTransport implements SerialTransport {
     autoCloseEnabled: true,
     closeDelaySec: 30,
     nightModeIdx: 1,
+    schedDays: '1111100',
+    schedOpenTime: '07:00',
+    schedCloseTime: '22:00',
+    holidayDate: '2026-12-25',
     forceIdx: 1,
     softStopCm: 25,
     adminPin: '4829',
@@ -101,16 +121,36 @@ export class DemoTransport implements SerialTransport {
             this.renderCurrent();
           }, 650);
         } else if (trimmed === '4') {
+          this.pinAttemptsLeft = 3;
+          this.stack.push('reset_pin_guard');
+          this.renderCurrent();
+        }
+        break;
+
+      case 'reset_pin_guard':
+        if (trimmed === '' || trimmed === '@back') {
+          this.stack.pop();
+        } else if (trimmed === this.state.adminPin) {
           this.state.autoCloseEnabled = true;
           this.state.closeDelaySec = 30;
           this.state.nightModeIdx = 1;
+          this.state.schedDays = '1111100';
           this.state.forceIdx = 1;
           this.state.softStopCm = 25;
           this.state.safetyBeam = true;
-          this.state.adminPin = '1234';
+          this.state.adminPin = '4829';
+          this.stack.pop();
           this.emit('@toast Factory defaults restored\n');
-          this.renderCurrent();
+        } else {
+          this.pinAttemptsLeft--;
+          if (this.pinAttemptsLeft <= 0) {
+            this.stack.pop();
+            this.emit('@error Access denied — too many attempts\n');
+          } else {
+            this.emit(`@error Incorrect PIN (${this.pinAttemptsLeft} ${this.pinAttemptsLeft === 1 ? 'try' : 'tries'} left)\n`);
+          }
         }
+        this.renderCurrent();
         break;
 
       case 'gate':
@@ -119,10 +159,12 @@ export class DemoTransport implements SerialTransport {
         } else if (trimmed === '1') {
           this.stack.push('autoclose');
         } else if (trimmed === '2') {
-          this.stack.push('motor');
+          this.stack.push('schedule');
         } else if (trimmed === '3') {
-          this.stack.push('edit_pin');
+          this.stack.push('motor');
         } else if (trimmed === '4') {
+          this.stack.push('edit_pin');
+        } else if (trimmed === '5') {
           this.state.safetyBeam = !this.state.safetyBeam;
           this.emit(`@toast Safety Beam: ${this.state.safetyBeam ? 'ON' : 'OFF'}\n`);
         }
@@ -139,6 +181,73 @@ export class DemoTransport implements SerialTransport {
           this.stack.push('edit_delay');
         } else if (trimmed === '3') {
           this.stack.push('edit_night');
+        }
+        this.renderCurrent();
+        break;
+
+      case 'schedule':
+        if (trimmed === 'b' || trimmed === '') {
+          this.stack.pop();
+        } else if (trimmed === '1') {
+          this.stack.push('edit_days');
+        } else if (trimmed === '2') {
+          this.stack.push('edit_open_time');
+        } else if (trimmed === '3') {
+          this.stack.push('edit_close_time');
+        } else if (trimmed === '4') {
+          this.stack.push('edit_holiday_date');
+        }
+        this.renderCurrent();
+        break;
+
+      case 'edit_days':
+        if (trimmed === '' || trimmed === '@back') {
+          this.stack.pop();
+        } else if (/^[01]{7}$/.test(trimmed)) {
+          this.state.schedDays = trimmed;
+          this.stack.pop();
+          this.emit(`@toast Days saved (${formatDaysLabel(trimmed)})\n`);
+        } else {
+          this.emit('@error Invalid days mask\n');
+        }
+        this.renderCurrent();
+        break;
+
+      case 'edit_open_time':
+        if (trimmed === '' || trimmed === '@back') {
+          this.stack.pop();
+        } else if (/^\d{2}:\d{2}$/.test(trimmed)) {
+          this.state.schedOpenTime = trimmed;
+          this.stack.pop();
+          this.emit(`@toast Open time saved (${trimmed})\n`);
+        } else {
+          this.emit('@error Use HH:MM format\n');
+        }
+        this.renderCurrent();
+        break;
+
+      case 'edit_close_time':
+        if (trimmed === '' || trimmed === '@back') {
+          this.stack.pop();
+        } else if (/^\d{2}:\d{2}$/.test(trimmed)) {
+          this.state.schedCloseTime = trimmed;
+          this.stack.pop();
+          this.emit(`@toast Close time saved (${trimmed})\n`);
+        } else {
+          this.emit('@error Use HH:MM format\n');
+        }
+        this.renderCurrent();
+        break;
+
+      case 'edit_holiday_date':
+        if (trimmed === '' || trimmed === '@back') {
+          this.stack.pop();
+        } else if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+          this.state.holidayDate = trimmed;
+          this.stack.pop();
+          this.emit(`@toast Holiday date saved (${trimmed})\n`);
+        } else {
+          this.emit('@error Use YYYY-MM-DD format\n');
         }
         this.renderCurrent();
         break;
@@ -192,7 +301,7 @@ export class DemoTransport implements SerialTransport {
           if (idx >= 0 && idx < FORCE_LEVELS.length) {
             this.state.forceIdx = idx;
             this.stack.pop();
-            this.emit(`@toast Force Limit updated\n`);
+            this.emit('@toast Force Limit updated\n');
           }
         }
         this.renderCurrent();
@@ -217,12 +326,12 @@ export class DemoTransport implements SerialTransport {
       case 'edit_pin':
         if (trimmed === '' || trimmed === '@back') {
           this.stack.pop();
-        } else if (trimmed.length >= 4 && trimmed.length <= 8) {
+        } else if (/^\d{4}$/.test(trimmed)) {
           this.state.adminPin = trimmed;
           this.stack.pop();
           this.emit('@toast Admin PIN updated\n');
         } else {
-          this.emit('@error PIN must be 4 to 8 characters\n');
+          this.emit('@error PIN must be 4 digits\n');
         }
         this.renderCurrent();
         break;
@@ -300,10 +409,21 @@ export class DemoTransport implements SerialTransport {
           '@screen Gate Controller | sub:Layer 1 · Root Menu',
           `@info Status | ${this.state.gateStatus}`,
           `@info Battery | ${this.state.batteryV}`,
-          '@item 1 | Gate Settings | Auto-close, motor & PIN',
+          '@section Configuration',
+          '@item 1 | Gate Settings | Auto-close, schedule, motor & PIN',
           `@item 2 | Wi-Fi Setup | Connected (${this.state.wifiSsid})`,
+          '@section Quick Actions',
           '@item 3 | Trigger Gate Now | Open / close cycle | style:accent',
-          '@item 4 | Factory Reset | Restore default settings | style:danger | confirm:Reset all saved gate settings?',
+          '@item 4 | Factory Reset | Requires Admin PIN (4829) | style:danger | confirm:Reset all saved gate settings?',
+          '@end',
+        ]);
+        break;
+
+      case 'reset_pin_guard':
+        this.emitScreen([
+          '@prompt Confirm Admin PIN | back:',
+          '@hint Enter 4-digit PIN (default 4829) to confirm factory reset',
+          '@input pin | len:4',
           '@end',
         ]);
         break;
@@ -311,10 +431,13 @@ export class DemoTransport implements SerialTransport {
       case 'gate':
         this.emitScreen([
           '@screen Gate Settings | back:b | sub:Layer 2 · Categories',
+          '@section Operation',
           `@item 1 | Auto-Close | Timer & night mode | badge:${this.state.autoCloseEnabled ? `${this.state.closeDelaySec}s` : 'Off'}`,
-          `@item 2 | Motor Settings | Force & soft-stop | badge:${FORCE_LEVELS[this.state.forceIdx].split(' ')[0]}`,
-          '@item 3 | Admin PIN | 4-8 digit keypad PIN | badge:••••',
-          `@toggle 4 | Safety Photo Beam | ${this.state.safetyBeam ? '1' : '0'} | Stop gate if beam obstructed`,
+          `@item 2 | Schedule | Days, open/close time & holiday | badge:${formatDaysLabel(this.state.schedDays)}`,
+          `@item 3 | Motor Settings | Force & soft-stop | badge:${FORCE_LEVELS[this.state.forceIdx].split(' ')[0]}`,
+          '@section Security & Safety',
+          '@item 4 | Admin PIN | 4-digit keypad & reset PIN | badge:••••',
+          `@toggle 5 | Safety Photo Beam | ${this.state.safetyBeam ? '1' : '0'} | Stop gate if beam obstructed`,
           '@end',
         ]);
         break;
@@ -324,7 +447,56 @@ export class DemoTransport implements SerialTransport {
           '@screen Auto-Close | back:b | sub:Layer 3 · Settings',
           `@toggle 1 | Auto-Close Enabled | ${this.state.autoCloseEnabled ? '1' : '0'} | Close automatically after delay`,
           `@item 2 | Close Delay | Seconds before closing | badge:${this.state.closeDelaySec} sec`,
-          `@item 3 | Night Mode | Automatic night lock | badge:${NIGHT_MODES[this.state.nightModeIdx].split(' ')[0]}`,
+          `@item 3 | Night Mode | Automatic night lock | badge:${NIGHT_MODES[this.state.nightModeIdx]}`,
+          '@end',
+        ]);
+        break;
+
+      case 'schedule':
+        this.emitScreen([
+          '@screen Schedule | back:b | sub:Layer 3 · Weekly & Holiday',
+          '@section Weekly Schedule',
+          `@item 1 | Active Days | Days the schedule runs | badge:${formatDaysLabel(this.state.schedDays)}`,
+          `@item 2 | Open Time | Gate stays open from | badge:${this.state.schedOpenTime}`,
+          `@item 3 | Close Time | Gate locks closed at | badge:${this.state.schedCloseTime}`,
+          '@section Exceptions',
+          `@item 4 | Holiday Date | Next holiday override | badge:${this.state.holidayDate}`,
+          '@end',
+        ]);
+        break;
+
+      case 'edit_days':
+        this.emitScreen([
+          '@prompt Active Days | back:',
+          '@hint Select which days of the week the gate schedule runs',
+          `@input days | value:${this.state.schedDays}`,
+          '@end',
+        ]);
+        break;
+
+      case 'edit_open_time':
+        this.emitScreen([
+          '@prompt Open Time | back:',
+          '@hint Choose when the gate automatically unlocks/opens',
+          `@input time | value:${this.state.schedOpenTime}`,
+          '@end',
+        ]);
+        break;
+
+      case 'edit_close_time':
+        this.emitScreen([
+          '@prompt Close Time | back:',
+          '@hint Choose when the gate locks closed for the night',
+          `@input time | value:${this.state.schedCloseTime}`,
+          '@end',
+        ]);
+        break;
+
+      case 'edit_holiday_date':
+        this.emitScreen([
+          '@prompt Holiday Date | back:',
+          '@hint Choose the next holiday override date',
+          `@input date | value:${this.state.holidayDate}`,
           '@end',
         ]);
         break;
@@ -377,8 +549,8 @@ export class DemoTransport implements SerialTransport {
       case 'edit_pin':
         this.emitScreen([
           '@prompt Admin PIN | back:',
-          '@hint Enter a new 4-8 digit keypad PIN (tap Back to keep current)',
-          '@input password | minlen:4 | maxlen:8 | placeholder:Enter new PIN',
+          '@hint Enter a new 4-digit keypad PIN (tap Back to keep current)',
+          '@input pin | len:4',
           '@end',
         ]);
         break;

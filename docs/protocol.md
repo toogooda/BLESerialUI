@@ -35,14 +35,21 @@ Screens are buffered by the client and replace the active view cleanly upon rece
 
 | Tag | Syntax | Description |
 | :--- | :--- | :--- |
+| `@section` | `@section <Heading>` | Subtle section heading / visual group divider inside a menu. |
 | `@info` | `@info <Label> \| <Value>` | Read-only status key/value card. |
 | `@hint` | `@hint <Text>` | Muted descriptive/helper text. |
 | `@link` | `@link <Label> \| <URL>` | Tappable external URL card (opens in new tab). |
 | `@item` | `@item <token> \| <Label> [\| <Subtext>] [\| badge:<text>] [\| style:accent\|danger] [\| confirm:<Msg>]` | Action or submenu card. Sends `<token>\n`. |
 | `@toggle` | `@toggle <token> \| <Label> \| <0\|1> [\| <Subtext>]` | On/off switch card. Sends `<token>\n`. |
 | `@pick` | `@pick <token> \| <Label> [\| selected]` | Single-choice radio row. Sends `<token>\n`. |
-| `@input` | `@input text\|number\|password [\| value:<cur>] [\| min:<n>] [\| max:<n>] [\| step:<n>] [\| unit:<str>] [\| minlen:<n>] [\| maxlen:<n>] [\| placeholder:<str>]` | Validated input field. Submitting sends `<rawValue>\n`. |
+| `@input` | `@input text\|number\|password\|pin\|date\|time\|days [\| value:<cur>] [\| len:<n>] [\| min:<n>] [\| max:<n>] [\| step:<n>] [\| unit:<str>] [\| minlen:<n>] [\| maxlen:<n>] [\| placeholder:<str>]` | Validated input field. Submitting sends `<rawValue>\n`. |
 | `@ap` | `@ap <token> \| <SSID> \| rssi:<dBm> \| sec:open\|wpa` | Wi-Fi access point row with signal bars & lock icon. Sends `<token>\n`. |
+
+#### Specialized `@input` Types
+- **`pin`:** Numeric PIN boxes (`len:4` or `len:6` auto-submits once filled; or `minlen`/`maxlen` for variable length). Sends digits e.g. `4829\n`.
+- **`date`:** Native date picker (`value:YYYY-MM-DD`, optional `min`/`max`). Sends `YYYY-MM-DD\n`.
+- **`time`:** Native time picker (`value:HH:MM`). Sends `HH:MM\n`.
+- **`days`:** 7-pill Mon–Sun multi-select bar + presets (`value:1111100`, 7 bits Mon→Sun). Sends 7-bit string e.g. `1111100\n`.
 
 ### Transient Feedback (Sent Anytime Outside `@screen`…`@end`)
 - `@busy <Message>` — Loading spinner overlay (cleared automatically by the next screen or banner).

@@ -113,6 +113,55 @@ describe('ProtocolParser', () => {
       });
     }
   });
+
+  it('parses section headings and pin, date, time, days inputs', () => {
+    const events: ProtocolEvent[] = [];
+    const parser = new ProtocolParser((ev) => events.push(ev));
+
+    parser.feed(
+      '@screen Schedule | back:b\n' +
+        '@section Weekly\n' +
+        '@item 1 | Active Days | badge:Weekdays\n' +
+        '@end\n' +
+        '@prompt PIN | back:\n' +
+        '@input pin | len:4\n' +
+        '@end\n' +
+        '@prompt Holiday | back:\n' +
+        '@input date | value:2026-12-25 | min:2026-01-01 | max:2027-12-31\n' +
+        '@end\n' +
+        '@prompt Open Time | back:\n' +
+        '@input time | value:07:30\n' +
+        '@end\n' +
+        '@prompt Active Days | back:\n' +
+        '@input days | value:1111100\n' +
+        '@end\n'
+    );
+
+    const screens = events.filter((e) => e.type === 'screen');
+    expect(screens).toHaveLength(5);
+
+    if (screens[0].type === 'screen') {
+      expect(screens[0].screen.elements[0]).toEqual({ kind: 'section', heading: 'Weekly' });
+    }
+    if (screens[1].type === 'screen') {
+      expect(screens[1].screen.elements[0]).toMatchObject({ kind: 'input', inputType: 'pin', len: 4 });
+    }
+    if (screens[2].type === 'screen') {
+      expect(screens[2].screen.elements[0]).toMatchObject({
+        kind: 'input',
+        inputType: 'date',
+        value: '2026-12-25',
+        minDate: '2026-01-01',
+        maxDate: '2027-12-31',
+      });
+    }
+    if (screens[3].type === 'screen') {
+      expect(screens[3].screen.elements[0]).toMatchObject({ kind: 'input', inputType: 'time', value: '07:30' });
+    }
+    if (screens[4].type === 'screen') {
+      expect(screens[4].screen.elements[0]).toMatchObject({ kind: 'input', inputType: 'days', value: '1111100' });
+    }
+  });
 });
 
 describe('chunkBytes', () => {

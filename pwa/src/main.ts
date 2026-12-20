@@ -39,6 +39,8 @@ const appState = {
   confirmModal: null as { title: string; message: string; token: string } | null,
   pendingAction: null as { kind: 'item' | 'toggle' | 'pick' | 'ap' | 'back' | 'submit'; token: string } | null,
   pendingTimer: 0 as number,
+  pinVisible: false,
+  daysDraft: '1111100',
   showLog: false,
   logs: [] as LogEntry[],
   deferredInstall: null as BeforeInstallPromptEvent | null,
@@ -141,12 +143,18 @@ const parser = new ProtocolParser((ev: ProtocolEvent) => {
       showBanner('error', ev.message);
       render();
       break;
-    case 'screen':
+    case 'screen': {
       clearPending();
       appState.busyMessage = null;
+      appState.pinVisible = false;
+      const daysEl = ev.screen.elements.find((e) => e.kind === 'input' && e.inputType === 'days');
+      if (daysEl && daysEl.kind === 'input') {
+        appState.daysDraft = /^[01]{7}$/.test(daysEl.value || '') ? daysEl.value! : '0000000';
+      }
       appState.screen = ev.screen;
       render();
       break;
+    }
   }
 });
 
@@ -380,9 +388,134 @@ function renderConnectView(): string {
     </div>`;
 }
 
+function formatDaysSummary(bits: string): string {
+  if (bits === '1111111') return 'Every day';
+  if (bits === '1111100') return 'Weekdays (Mon – Fri)';
+  if (bits === '0000011') return 'Weekends (Sat – Sun)';
+  if (bits === '0000000') return 'No days selected';
+  const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  return names.filter((_, i) => bits[i] === '1').join(', ');
+}
+
 function renderInputForm(input: InputElement): string {
   const val = escapeHtml(input.value ?? '');
   const unit = input.unit ? `<span class="text-sm font-medium text-slate-500 dark:text-slate-400">${escapeHtml(input.unit)}</span>` : '';
+
+  if (input.inputType === 'pin') {
+    const fixedLen = input.len && input.len > 0 && input.len <= 8 ? input.len : 0;
+    const isBusy = appState.pendingAction?.kind === 'submit';
+
+    if (fixedLen > 0) {
+      const boxes = Array.from({ length: fixedLen }, (_, i) => `
+        <div data-pin-box="${i}" class="w-12 h-14 sm:w-14 sm:h-16 rounded-2xl border-2 border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 flex items-center justify-center text-2xl font-bold tabular-nums transition"></div>
+      `).join('');
+      return `
+        <form data-form="pin-fixed" data-pin-len="${fixedLen}" class="space-y-4">
+          <div class="relative flex flex-col items-center gap-3 py-2">
+            <div id="pinBoxes" class="flex items-center justify-center gap-2.5 sm:gap-3 cursor-text">
+              ${boxes}
+            </div>
+            <input id="pinField" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="${fixedLen}" autocomplete="one-time-code"
+              ${isBusy ? 'disabled' : ''}
+              class="absolute inset-0 opacity-0 w-full h-full cursor-text" aria-label="Enter ${fixedLen}-digit PIN" />
+          </div>
+          <div class="flex items-center justify-between px-1">
+            <button type="button" data-action="toggle-pin-vis" class="text-xs font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200">
+              ${appState.pinVisible ? 'Hide digits' : 'Show digits'}
+            </button>
+            <span id="pinStatusText" class="text-xs text-slate-400">${isBusy ? 'Verifying…' : `Enter ${fixedLen} digits`}</span>
+          </div>
+          <button type="submit" ${isBusy ? 'disabled' : ''} class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 text-white font-semibold text-sm shadow-lg shadow-sky-500/20 hover:brightness-105 active:scale-[0.99] transition disabled:opacity-60 flex items-center justify-center gap-2">
+            ${isBusy ? '<span class="w-4 h-4 rounded-full border-2 border-white/40 border-t-white animate-spin"></span><span>Checking PIN…</span>' : '<span>Confirm PIN</span>'}
+          </button>
+        </form>`;
+    }
+
+    return `
+      <form data-form="prompt-input" class="space-y-4">
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 focus-within:border-sky-500 px-4 py-3 flex items-center gap-2 transition">
+          <input id="promptField" type="${appState.pinVisible ? 'text' : 'password'}" inputmode="numeric" pattern="[0-9]*"
+            ${input.minlen !== undefined ? `minlength="${input.minlen}"` : ''}
+            ${input.maxlen !== undefined ? `maxlength="${input.maxlen}"` : ''}
+            placeholder="Enter numeric PIN"
+            autocomplete="one-time-code"
+            class="flex-1 bg-transparent text-center text-xl font-bold tracking-[0.35em] outline-none min-w-0 tabular-nums" />
+          <button type="button" data-action="toggle-pass-vis" class="text-xs font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 px-2 py-1 rounded-lg">Show</button>
+        </div>
+        <button type="submit" ${isBusy ? 'disabled' : ''} class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 text-white font-semibold text-sm shadow-lg shadow-sky-500/20 hover:brightness-105 active:scale-[0.99] transition disabled:opacity-60 flex items-center justify-center gap-2">
+          ${isBusy ? '<span class="w-4 h-4 rounded-full border-2 border-white/40 border-t-white animate-spin"></span><span>Sending…</span>' : '<span>Confirm PIN</span>'}
+        </button>
+      </form>`;
+  }
+
+  if (input.inputType === 'date') {
+    const isBusy = appState.pendingAction?.kind === 'submit';
+    return `
+      <form data-form="prompt-input" class="space-y-4">
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 focus-within:border-sky-500 px-4 py-3.5 transition">
+          <input id="promptField" type="date" value="${val}"
+            ${input.minDate ? `min="${escapeHtml(input.minDate)}"` : ''}
+            ${input.maxDate ? `max="${escapeHtml(input.maxDate)}"` : ''}
+            required
+            class="w-full bg-transparent text-lg font-semibold outline-none tabular-nums" />
+        </div>
+        <button type="submit" ${isBusy ? 'disabled' : ''} class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 text-white font-semibold text-sm shadow-lg shadow-sky-500/20 hover:brightness-105 active:scale-[0.99] transition disabled:opacity-60 flex items-center justify-center gap-2">
+          ${isBusy ? '<span class="w-4 h-4 rounded-full border-2 border-white/40 border-t-white animate-spin"></span><span>Saving…</span>' : '<span>Save Date</span>'}
+        </button>
+      </form>`;
+  }
+
+  if (input.inputType === 'time') {
+    const isBusy = appState.pendingAction?.kind === 'submit';
+    return `
+      <form data-form="prompt-input" class="space-y-4">
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 focus-within:border-sky-500 px-4 py-3.5 transition">
+          <input id="promptField" type="time" value="${val}" required
+            class="w-full bg-transparent text-2xl font-bold text-center outline-none tabular-nums" />
+        </div>
+        <button type="submit" ${isBusy ? 'disabled' : ''} class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 text-white font-semibold text-sm shadow-lg shadow-sky-500/20 hover:brightness-105 active:scale-[0.99] transition disabled:opacity-60 flex items-center justify-center gap-2">
+          ${isBusy ? '<span class="w-4 h-4 rounded-full border-2 border-white/40 border-t-white animate-spin"></span><span>Saving…</span>' : '<span>Save Time</span>'}
+        </button>
+      </form>`;
+  }
+
+  if (input.inputType === 'days') {
+    const isBusy = appState.pendingAction?.kind === 'submit';
+    const letters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    const fullNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const bits = appState.daysDraft;
+    return `
+      <form data-form="days-input" class="space-y-4">
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-4 space-y-4">
+          <div class="grid grid-cols-7 gap-1.5 sm:gap-2">
+            ${letters
+              .map((ch, i) => {
+                const active = bits[i] === '1';
+                return `
+                  <button type="button" data-day-idx="${i}" title="${fullNames[i]}"
+                    class="aspect-square rounded-full text-sm font-bold flex items-center justify-center border transition active:scale-90 ${
+                      active
+                        ? 'bg-sky-500 border-sky-500 text-white shadow-md shadow-sky-500/25'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-500'
+                    }">
+                    ${ch}
+                  </button>`;
+              })
+              .join('')}
+          </div>
+          <div class="text-center text-xs font-medium text-slate-600 dark:text-slate-300">${escapeHtml(formatDaysSummary(bits))}</div>
+          <div class="flex flex-wrap items-center justify-center gap-1.5">
+            <button type="button" data-days-preset="1111100" class="px-2.5 py-1 rounded-full text-xs font-medium border ${bits === '1111100' ? 'border-sky-500 bg-sky-500/10 text-sky-600 dark:text-sky-400' : 'border-slate-200 dark:border-slate-700 text-slate-500 hover:border-sky-500'} transition">Weekdays</button>
+            <button type="button" data-days-preset="0000011" class="px-2.5 py-1 rounded-full text-xs font-medium border ${bits === '0000011' ? 'border-sky-500 bg-sky-500/10 text-sky-600 dark:text-sky-400' : 'border-slate-200 dark:border-slate-700 text-slate-500 hover:border-sky-500'} transition">Weekends</button>
+            <button type="button" data-days-preset="1111111" class="px-2.5 py-1 rounded-full text-xs font-medium border ${bits === '1111111' ? 'border-sky-500 bg-sky-500/10 text-sky-600 dark:text-sky-400' : 'border-slate-200 dark:border-slate-700 text-slate-500 hover:border-sky-500'} transition">Every day</button>
+            <button type="button" data-days-preset="0000000" class="px-2.5 py-1 rounded-full text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-400 hover:border-slate-400 transition">Clear</button>
+          </div>
+        </div>
+        <button type="submit" ${isBusy ? 'disabled' : ''} class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 text-white font-semibold text-sm shadow-lg shadow-sky-500/20 hover:brightness-105 active:scale-[0.99] transition disabled:opacity-60 flex items-center justify-center gap-2">
+          ${isBusy ? '<span class="w-4 h-4 rounded-full border-2 border-white/40 border-t-white animate-spin"></span><span>Saving…</span>' : '<span>Save Days</span>'}
+        </button>
+      </form>`;
+  }
 
   if (input.inputType === 'number') {
     const hasBounds = input.min !== undefined && input.max !== undefined;
@@ -482,6 +615,13 @@ function renderScreenContent(): string {
   const bodyHtml = otherEls
     .map((el, idx) => {
       switch (el.kind) {
+        case 'section':
+          return `
+            <div class="flex items-center gap-2.5 pt-2 pb-0.5 px-1">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 shrink-0">${escapeHtml(el.heading)}</span>
+              <span class="h-px flex-1 bg-slate-200/80 dark:bg-slate-800"></span>
+            </div>`;
+
         case 'hint':
           return `<p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed px-0.5">${escapeHtml(el.text)}</p>`;
 
@@ -759,6 +899,19 @@ function bindEvents(root: HTMLElement): void {
           }
           break;
         }
+        case 'toggle-pin-vis': {
+          appState.pinVisible = !appState.pinVisible;
+          const pinInput = document.getElementById('pinField') as HTMLInputElement | null;
+          const curVal = pinInput?.value || '';
+          render();
+          const nextInput = document.getElementById('pinField') as HTMLInputElement | null;
+          if (nextInput) {
+            nextInput.value = curVal;
+            nextInput.dispatchEvent(new Event('input'));
+            nextInput.focus();
+          }
+          break;
+        }
       }
     });
   });
@@ -808,6 +961,84 @@ function bindEvents(root: HTMLElement): void {
       if (promptSlider) promptSlider.value = String(next);
     });
   });
+
+  // Fixed-length PIN boxes (auto-submits on final digit)
+  const pinForm = root.querySelector<HTMLFormElement>('[data-form="pin-fixed"]');
+  const pinField = document.getElementById('pinField') as HTMLInputElement | null;
+  if (pinForm && pinField) {
+    const targetLen = Number(pinForm.dataset.pinLen || 4);
+    const updateBoxes = (): void => {
+      const digits = pinField.value.replace(/\D/g, '').slice(0, targetLen);
+      if (pinField.value !== digits) pinField.value = digits;
+      root.querySelectorAll<HTMLElement>('[data-pin-box]').forEach((box) => {
+        const idx = Number(box.dataset.pinBox);
+        const ch = digits[idx];
+        box.textContent = ch ? (appState.pinVisible ? ch : '•') : '';
+        const isActive = idx === digits.length && !appState.pendingAction;
+        box.classList.toggle('border-sky-500', Boolean(ch) || isActive);
+        box.classList.toggle('ring-2', isActive);
+        box.classList.toggle('ring-sky-500/25', isActive);
+      });
+    };
+
+    const submitPin = (): void => {
+      if (appState.pendingAction) return;
+      const digits = pinField.value.replace(/\D/g, '').slice(0, targetLen);
+      if (digits.length < targetLen) {
+        showBanner('error', `Enter all ${targetLen} digits (or tap Back to cancel).`);
+        render();
+        return;
+      }
+      setPending('submit', digits);
+      render();
+      void sendToken(digits);
+    };
+
+    pinField.addEventListener('input', () => {
+      updateBoxes();
+      if (pinField.value.length === targetLen) {
+        window.setTimeout(submitPin, 120);
+      }
+    });
+
+    pinForm.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      submitPin();
+    });
+
+    updateBoxes();
+    pinField.focus();
+  }
+
+  // Days-of-week pill toggles & presets
+  const daysForm = root.querySelector<HTMLFormElement>('[data-form="days-input"]');
+  if (daysForm) {
+    daysForm.querySelectorAll<HTMLElement>('[data-day-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const i = Number(btn.dataset.dayIdx);
+        const arr = appState.daysDraft.split('');
+        arr[i] = arr[i] === '1' ? '0' : '1';
+        appState.daysDraft = arr.join('');
+        render();
+      });
+    });
+    daysForm.querySelectorAll<HTMLElement>('[data-days-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const preset = btn.dataset.daysPreset;
+        if (preset && /^[01]{7}$/.test(preset)) {
+          appState.daysDraft = preset;
+          render();
+        }
+      });
+    });
+    daysForm.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      if (appState.pendingAction) return;
+      setPending('submit', appState.daysDraft);
+      render();
+      void sendToken(appState.daysDraft);
+    });
+  }
 
   // Prompt submission
   const promptForm = root.querySelector<HTMLFormElement>('[data-form="prompt-input"]');
