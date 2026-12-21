@@ -105,11 +105,11 @@ void BLESerialMenu::number(const char* label, int& value, int minVal, int maxVal
   e.kind = EntryKind::IntNumber;
   e.label = label;
   e.hintText = hintText;
-  e.unit = unit;
   e.target.intPtr = &value;
-  e.intMin = minVal;
-  e.intMax = maxVal;
-  e.intStep = (step > 0) ? step : 1;
+  e.cfg.intNum.unit = unit;
+  e.cfg.intNum.minVal = minVal;
+  e.cfg.intNum.maxVal = maxVal;
+  e.cfg.intNum.step = (step > 0) ? step : 1;
   uint8_t tok = 0;
   if (addEntry(e, tok)) {
     char tokStr[6];
@@ -131,12 +131,12 @@ void BLESerialMenu::number(const char* label, float& value, float minVal, float 
   e.kind = EntryKind::FloatNumber;
   e.label = label;
   e.hintText = hintText;
-  e.unit = unit;
   e.target.floatPtr = &value;
-  e.floatMin = minVal;
-  e.floatMax = maxVal;
-  e.floatStep = (step > 0.0f) ? step : 0.1f;
-  e.decimals = decimals;
+  e.cfg.floatNum.unit = unit;
+  e.cfg.floatNum.minVal = minVal;
+  e.cfg.floatNum.maxVal = maxVal;
+  e.cfg.floatNum.step = (step > 0.0f) ? step : 0.1f;
+  e.cfg.floatNum.decimals = decimals;
   uint8_t tok = 0;
   if (addEntry(e, tok)) {
     char tokStr[6];
@@ -161,8 +161,8 @@ void BLESerialMenu::text(const char* label, char* buf, size_t bufSize,
   e.label = label;
   e.hintText = hintText;
   e.target.strPtr = buf;
-  e.bufSize = bufSize;
-  e.minLen = minLen;
+  e.cfg.str.bufSize = bufSize;
+  e.cfg.str.minLen = minLen;
   uint8_t tok = 0;
   if (addEntry(e, tok)) {
     char tokStr[6];
@@ -179,9 +179,9 @@ void BLESerialMenu::password(const char* label, char* buf, size_t bufSize,
   e.label = label;
   e.hintText = hintText;
   e.target.strPtr = buf;
-  e.bufSize = bufSize;
-  e.minLen = minLen;
-  e.maxLen = maxLen;
+  e.cfg.str.bufSize = bufSize;
+  e.cfg.str.minLen = minLen;
+  e.cfg.str.maxLen = maxLen;
   uint8_t tok = 0;
   if (addEntry(e, tok)) {
     char tokStr[6];
@@ -199,9 +199,9 @@ void BLESerialMenu::pin(const char* label, char* buf, size_t bufSize,
   e.label = label;
   e.hintText = hintText;
   e.target.strPtr = buf;
-  e.bufSize = bufSize;
-  e.minLen = fixedLen;
-  e.maxLen = fixedLen;
+  e.cfg.str.bufSize = bufSize;
+  e.cfg.str.minLen = fixedLen;
+  e.cfg.str.maxLen = fixedLen;
   uint8_t tok = 0;
   if (addEntry(e, tok)) {
     char tokStr[6];
@@ -219,7 +219,7 @@ void BLESerialMenu::date(const char* label, char* buf, size_t bufSize,
   e.label = label;
   e.hintText = hintText;
   e.target.strPtr = buf;
-  e.bufSize = bufSize;
+  e.cfg.str.bufSize = bufSize;
   uint8_t tok = 0;
   if (addEntry(e, tok)) {
     char tokStr[6];
@@ -236,7 +236,7 @@ void BLESerialMenu::time(const char* label, char* buf, size_t bufSize,
   e.label = label;
   e.hintText = hintText;
   e.target.strPtr = buf;
-  e.bufSize = bufSize;
+  e.cfg.str.bufSize = bufSize;
   uint8_t tok = 0;
   if (addEntry(e, tok)) {
     char tokStr[6];
@@ -271,7 +271,7 @@ void BLESerialMenu::ip(const char* label, char* buf, size_t bufSize, const char*
   e.label = label;
   e.hintText = hintText;
   e.target.strPtr = buf;
-  e.bufSize = bufSize;
+  e.cfg.str.bufSize = bufSize;
   uint8_t tok = 0;
   if (addEntry(e, tok)) {
     char tokStr[6];
@@ -288,8 +288,8 @@ void BLESerialMenu::pick(const char* label, int& index, const char* const* optio
   e.label = label;
   e.hintText = hintText;
   e.target.intPtr = &index;
-  e.options = options;
-  e.optCount = count;
+  e.cfg.pick.options = options;
+  e.cfg.pick.count = count;
   uint8_t tok = 0;
   if (addEntry(e, tok)) {
     char tokStr[6];
@@ -328,7 +328,7 @@ void BLESerialMenu::executeEntry(uint8_t index) {
 
     case EntryKind::IntNumber:
       if (e.target.intPtr) {
-        if (_ui.promptNumber(e.label, e.hintText, *(e.target.intPtr), e.intMin, e.intMax, e.unit, e.intStep)) {
+        if (_ui.promptNumber(e.label, e.hintText, *(e.target.intPtr), e.cfg.intNum.minVal, e.cfg.intNum.maxVal, e.cfg.intNum.unit, e.cfg.intNum.step)) {
           _ui.notifySettingChanged();
           _ui.toast("Setting saved");
         }
@@ -337,7 +337,7 @@ void BLESerialMenu::executeEntry(uint8_t index) {
 
     case EntryKind::FloatNumber:
       if (e.target.floatPtr) {
-        if (_ui.promptFloat(e.label, e.hintText, *(e.target.floatPtr), e.floatMin, e.floatMax, e.unit, e.floatStep, e.decimals)) {
+        if (_ui.promptFloat(e.label, e.hintText, *(e.target.floatPtr), e.cfg.floatNum.minVal, e.cfg.floatNum.maxVal, e.cfg.floatNum.unit, e.cfg.floatNum.step, e.cfg.floatNum.decimals)) {
           _ui.notifySettingChanged();
           _ui.toast("Setting saved");
         }
@@ -346,7 +346,7 @@ void BLESerialMenu::executeEntry(uint8_t index) {
 
     case EntryKind::Text:
       if (e.target.strPtr) {
-        if (_ui.promptText(e.label, e.hintText, e.target.strPtr, e.bufSize, e.minLen)) {
+        if (_ui.promptText(e.label, e.hintText, e.target.strPtr, e.cfg.str.bufSize, e.cfg.str.minLen)) {
           _ui.notifySettingChanged();
           _ui.toast("Setting saved");
         }
@@ -355,7 +355,7 @@ void BLESerialMenu::executeEntry(uint8_t index) {
 
     case EntryKind::Password:
       if (e.target.strPtr) {
-        if (_ui.promptPassword(e.label, e.hintText, e.target.strPtr, e.bufSize, e.minLen, e.maxLen)) {
+        if (_ui.promptPassword(e.label, e.hintText, e.target.strPtr, e.cfg.str.bufSize, e.cfg.str.minLen, e.cfg.str.maxLen)) {
           _ui.notifySettingChanged();
           _ui.toast("Password updated");
         }
@@ -364,7 +364,7 @@ void BLESerialMenu::executeEntry(uint8_t index) {
 
     case EntryKind::Pin:
       if (e.target.strPtr) {
-        if (_ui.promptPin(e.label, e.hintText, e.target.strPtr, e.bufSize, e.minLen)) {
+        if (_ui.promptPin(e.label, e.hintText, e.target.strPtr, e.cfg.str.bufSize, e.cfg.str.minLen)) {
           _ui.notifySettingChanged();
           _ui.toast("PIN updated");
         }
@@ -373,7 +373,7 @@ void BLESerialMenu::executeEntry(uint8_t index) {
 
     case EntryKind::Date:
       if (e.target.strPtr) {
-        if (_ui.promptDate(e.label, e.hintText, e.target.strPtr, e.bufSize)) {
+        if (_ui.promptDate(e.label, e.hintText, e.target.strPtr, e.cfg.str.bufSize)) {
           _ui.notifySettingChanged();
           _ui.toast("Date saved");
         }
@@ -382,7 +382,7 @@ void BLESerialMenu::executeEntry(uint8_t index) {
 
     case EntryKind::Time:
       if (e.target.strPtr) {
-        if (_ui.promptTime(e.label, e.hintText, e.target.strPtr, e.bufSize)) {
+        if (_ui.promptTime(e.label, e.hintText, e.target.strPtr, e.cfg.str.bufSize)) {
           _ui.notifySettingChanged();
           _ui.toast("Time saved");
         }
@@ -400,7 +400,7 @@ void BLESerialMenu::executeEntry(uint8_t index) {
 
     case EntryKind::Ip:
       if (e.target.strPtr) {
-        if (_ui.promptIp(e.label, e.hintText, e.target.strPtr, e.bufSize)) {
+        if (_ui.promptIp(e.label, e.hintText, e.target.strPtr, e.cfg.str.bufSize)) {
           _ui.notifySettingChanged();
           _ui.toast("IP saved");
         }
@@ -408,8 +408,8 @@ void BLESerialMenu::executeEntry(uint8_t index) {
       break;
 
     case EntryKind::Pick:
-      if (e.target.intPtr && e.options && e.optCount > 0) {
-        if (_ui.promptPick(e.label, e.hintText, *(e.target.intPtr), e.options, e.optCount)) {
+      if (e.target.intPtr && e.cfg.pick.options && e.cfg.pick.count > 0) {
+        if (_ui.promptPick(e.label, e.hintText, *(e.target.intPtr), e.cfg.pick.options, e.cfg.pick.count)) {
           _ui.notifySettingChanged();
           _ui.toast("Selection saved");
         }
@@ -650,16 +650,16 @@ void BLESerialForm::text(const char* label, char* buf, size_t bufSize, uint8_t m
   memset(&f, 0, sizeof(f));
   f.kind = FieldKind::Text;
   f.label = label;
-  f.placeholder = placeholder;
   f.target.strPtr = buf;
-  f.bufSize = bufSize;
-  f.minLen = minLen;
-  f.maxLen = (bufSize - 1 > 255) ? 255 : static_cast<uint8_t>(bufSize - 1);
+  f.cfg.str.placeholder = placeholder;
+  f.cfg.str.bufSize = bufSize;
+  f.cfg.str.minLen = minLen;
+  f.cfg.str.maxLen = (bufSize - 1 > 255) ? 255 : static_cast<uint8_t>(bufSize - 1);
   uint8_t id = 0;
   if (addField(f, id)) {
     char idStr[6];
     snprintf(idStr, sizeof(idStr), "%u", id);
-    _ui.fieldText(idStr, label, buf, minLen, f.maxLen, placeholder);
+    _ui.fieldText(idStr, label, buf, minLen, f.cfg.str.maxLen, placeholder);
   }
 }
 
@@ -669,17 +669,17 @@ void BLESerialForm::password(const char* label, char* buf, size_t bufSize, uint8
   memset(&f, 0, sizeof(f));
   f.kind = FieldKind::Password;
   f.label = label;
-  f.placeholder = placeholder;
   f.target.strPtr = buf;
-  f.bufSize = bufSize;
-  f.minLen = minLen;
+  f.cfg.str.placeholder = placeholder;
+  f.cfg.str.bufSize = bufSize;
+  f.cfg.str.minLen = minLen;
   uint8_t cap = (bufSize - 1 > 255) ? 255 : static_cast<uint8_t>(bufSize - 1);
-  f.maxLen = (maxLen > 0 && maxLen < cap) ? maxLen : cap;
+  f.cfg.str.maxLen = (maxLen > 0 && maxLen < cap) ? maxLen : cap;
   uint8_t id = 0;
   if (addField(f, id)) {
     char idStr[6];
     snprintf(idStr, sizeof(idStr), "%u", id);
-    _ui.fieldPassword(idStr, label, buf[0] != '\0', minLen, f.maxLen, placeholder);
+    _ui.fieldPassword(idStr, label, buf[0] != '\0', minLen, f.cfg.str.maxLen, placeholder);
   }
 }
 
@@ -688,16 +688,16 @@ void BLESerialForm::number(const char* label, int& value, int minVal, int maxVal
   memset(&f, 0, sizeof(f));
   f.kind = FieldKind::IntNumber;
   f.label = label;
-  f.unit = unit;
   f.target.intPtr = &value;
-  f.intMin = minVal;
-  f.intMax = maxVal;
-  f.intStep = (step > 0) ? step : 1;
+  f.cfg.intNum.unit = unit;
+  f.cfg.intNum.minVal = minVal;
+  f.cfg.intNum.maxVal = maxVal;
+  f.cfg.intNum.step = (step > 0) ? step : 1;
   uint8_t id = 0;
   if (addField(f, id)) {
     char idStr[6];
     snprintf(idStr, sizeof(idStr), "%u", id);
-    _ui.fieldNumber(idStr, label, value, minVal, maxVal, f.intStep, unit);
+    _ui.fieldNumber(idStr, label, value, minVal, maxVal, f.cfg.intNum.step, unit);
   }
 }
 
@@ -706,17 +706,17 @@ void BLESerialForm::number(const char* label, float& value, float minVal, float 
   memset(&f, 0, sizeof(f));
   f.kind = FieldKind::FloatNumber;
   f.label = label;
-  f.unit = unit;
   f.target.floatPtr = &value;
-  f.floatMin = minVal;
-  f.floatMax = maxVal;
-  f.floatStep = (step > 0.0f) ? step : 0.1f;
-  f.decimals = decimals;
+  f.cfg.floatNum.unit = unit;
+  f.cfg.floatNum.minVal = minVal;
+  f.cfg.floatNum.maxVal = maxVal;
+  f.cfg.floatNum.step = (step > 0.0f) ? step : 0.1f;
+  f.cfg.floatNum.decimals = decimals;
   uint8_t id = 0;
   if (addField(f, id)) {
     char idStr[6];
     snprintf(idStr, sizeof(idStr), "%u", id);
-    _ui.fieldFloat(idStr, label, value, minVal, maxVal, f.floatStep, decimals, unit);
+    _ui.fieldFloat(idStr, label, value, minVal, maxVal, f.cfg.floatNum.step, decimals, unit);
   }
 }
 
@@ -741,16 +741,16 @@ void BLESerialForm::pin(const char* label, char* buf, size_t bufSize, uint8_t fi
   f.kind = FieldKind::Pin;
   f.label = label;
   f.target.strPtr = buf;
-  f.bufSize = bufSize;
-  f.fixedLen = fixedLen;
-  f.minLen = minLen;
+  f.cfg.str.bufSize = bufSize;
+  f.cfg.str.fixedLen = fixedLen;
+  f.cfg.str.minLen = minLen;
   uint8_t cap = (bufSize - 1 > 255) ? 255 : static_cast<uint8_t>(bufSize - 1);
-  f.maxLen = (maxLen > 0 && maxLen < cap) ? maxLen : cap;
+  f.cfg.str.maxLen = (maxLen > 0 && maxLen < cap) ? maxLen : cap;
   uint8_t id = 0;
   if (addField(f, id)) {
     char idStr[6];
     snprintf(idStr, sizeof(idStr), "%u", id);
-    _ui.fieldPin(idStr, label, buf, fixedLen, minLen, f.maxLen);
+    _ui.fieldPin(idStr, label, buf, fixedLen, minLen, f.cfg.str.maxLen);
   }
 }
 
@@ -760,10 +760,10 @@ void BLESerialForm::date(const char* label, char* buf, size_t bufSize, const cha
   memset(&f, 0, sizeof(f));
   f.kind = FieldKind::Date;
   f.label = label;
-  f.minDate = minDate;
-  f.maxDate = maxDate;
   f.target.strPtr = buf;
-  f.bufSize = bufSize;
+  f.cfg.date.minDate = minDate;
+  f.cfg.date.maxDate = maxDate;
+  f.cfg.date.bufSize = bufSize;
   uint8_t id = 0;
   if (addField(f, id)) {
     char idStr[6];
@@ -779,7 +779,7 @@ void BLESerialForm::time(const char* label, char* buf, size_t bufSize) {
   f.kind = FieldKind::Time;
   f.label = label;
   f.target.strPtr = buf;
-  f.bufSize = bufSize;
+  f.cfg.str.bufSize = bufSize;
   uint8_t id = 0;
   if (addField(f, id)) {
     char idStr[6];
@@ -809,12 +809,30 @@ void BLESerialForm::ip(const char* label, char* buf, size_t bufSize) {
   f.kind = FieldKind::Ip;
   f.label = label;
   f.target.strPtr = buf;
-  f.bufSize = bufSize;
+  f.cfg.str.bufSize = bufSize;
   uint8_t id = 0;
   if (addField(f, id)) {
     char idStr[6];
     snprintf(idStr, sizeof(idStr), "%u", id);
     _ui.fieldIp(idStr, label, buf);
+  }
+}
+
+void BLESerialForm::pick(const char* label, int& index, const char* const* options, uint8_t count) {
+  if (!options || count == 0) return;
+  if (index < 0 || index >= count) index = 0;
+  Field f;
+  memset(&f, 0, sizeof(f));
+  f.kind = FieldKind::Pick;
+  f.label = label;
+  f.target.intPtr = &index;
+  f.cfg.pick.options = options;
+  f.cfg.pick.count = count;
+  uint8_t id = 0;
+  if (addField(f, id)) {
+    char idStr[6];
+    snprintf(idStr, sizeof(idStr), "%u", id);
+    _ui.fieldPick(idStr, label, index, options, count);
   }
 }
 
@@ -825,29 +843,29 @@ bool BLESerialForm::applyFieldValue(uint8_t index, const char* val) {
 
   switch (f.kind) {
     case FieldKind::Text:
-      if (len < f.minLen) return false;
-      if (f.target.strPtr && f.bufSize > 1) {
-        strncpy(f.target.strPtr, val, f.bufSize - 1);
-        f.target.strPtr[f.bufSize - 1] = '\0';
+      if (len < f.cfg.str.minLen) return false;
+      if (f.target.strPtr && f.cfg.str.bufSize > 1) {
+        strncpy(f.target.strPtr, val, f.cfg.str.bufSize - 1);
+        f.target.strPtr[f.cfg.str.bufSize - 1] = '\0';
       }
       return true;
 
     case FieldKind::Password:
       // Leave blank to keep existing password when minLen == 0 and one is already set
-      if (len == 0 && f.minLen == 0 && f.target.strPtr && f.target.strPtr[0] != '\0') {
+      if (len == 0 && f.cfg.str.minLen == 0 && f.target.strPtr && f.target.strPtr[0] != '\0') {
         return true;
       }
-      if (len < f.minLen || (f.maxLen > 0 && len > f.maxLen)) return false;
-      if (f.target.strPtr && f.bufSize > 1) {
-        strncpy(f.target.strPtr, val, f.bufSize - 1);
-        f.target.strPtr[f.bufSize - 1] = '\0';
+      if (len < f.cfg.str.minLen || (f.cfg.str.maxLen > 0 && len > f.cfg.str.maxLen)) return false;
+      if (f.target.strPtr && f.cfg.str.bufSize > 1) {
+        strncpy(f.target.strPtr, val, f.cfg.str.bufSize - 1);
+        f.target.strPtr[f.cfg.str.bufSize - 1] = '\0';
       }
       return true;
 
     case FieldKind::IntNumber: {
       char* endPtr = nullptr;
       long parsed = strtol(val, &endPtr, 10);
-      if (endPtr == val || *endPtr != '\0' || parsed < f.intMin || parsed > f.intMax) return false;
+      if (endPtr == val || *endPtr != '\0' || parsed < f.cfg.intNum.minVal || parsed > f.cfg.intNum.maxVal) return false;
       if (f.target.intPtr) *(f.target.intPtr) = static_cast<int>(parsed);
       return true;
     }
@@ -855,7 +873,7 @@ bool BLESerialForm::applyFieldValue(uint8_t index, const char* val) {
     case FieldKind::FloatNumber: {
       char* endPtr = nullptr;
       double parsed = strtod(val, &endPtr);
-      if (endPtr == val || *endPtr != '\0' || parsed < f.floatMin || parsed > f.floatMax) return false;
+      if (endPtr == val || *endPtr != '\0' || parsed < f.cfg.floatNum.minVal || parsed > f.cfg.floatNum.maxVal) return false;
       if (f.target.floatPtr) *(f.target.floatPtr) = static_cast<float>(parsed);
       return true;
     }
@@ -867,35 +885,35 @@ bool BLESerialForm::applyFieldValue(uint8_t index, const char* val) {
       return true;
 
     case FieldKind::Pin: {
-      if (len == 0 && f.fixedLen == 0 && f.minLen == 0) {
+      if (len == 0 && f.cfg.str.fixedLen == 0 && f.cfg.str.minLen == 0) {
         if (f.target.strPtr) f.target.strPtr[0] = '\0';
         return true;
       }
-      if (f.fixedLen > 0 && len != f.fixedLen) return false;
-      if (f.fixedLen == 0 && (len < f.minLen || (f.maxLen > 0 && len > f.maxLen))) return false;
+      if (f.cfg.str.fixedLen > 0 && len != f.cfg.str.fixedLen) return false;
+      if (f.cfg.str.fixedLen == 0 && (len < f.cfg.str.minLen || (f.cfg.str.maxLen > 0 && len > f.cfg.str.maxLen))) return false;
       for (size_t i = 0; i < len; ++i) {
         if (val[i] < '0' || val[i] > '9') return false;
       }
-      if (f.target.strPtr && f.bufSize > 1) {
-        strncpy(f.target.strPtr, val, f.bufSize - 1);
-        f.target.strPtr[f.bufSize - 1] = '\0';
+      if (f.target.strPtr && f.cfg.str.bufSize > 1) {
+        strncpy(f.target.strPtr, val, f.cfg.str.bufSize - 1);
+        f.target.strPtr[f.cfg.str.bufSize - 1] = '\0';
       }
       return true;
     }
 
     case FieldKind::Date:
       if (len != 10 || val[4] != '-' || val[7] != '-') return false;
-      if (f.target.strPtr && f.bufSize >= 11) {
-        strncpy(f.target.strPtr, val, f.bufSize - 1);
-        f.target.strPtr[f.bufSize - 1] = '\0';
+      if (f.target.strPtr && f.cfg.date.bufSize >= 11) {
+        strncpy(f.target.strPtr, val, f.cfg.date.bufSize - 1);
+        f.target.strPtr[f.cfg.date.bufSize - 1] = '\0';
       }
       return true;
 
     case FieldKind::Time:
       if (len != 5 || val[2] != ':') return false;
-      if (f.target.strPtr && f.bufSize >= 6) {
-        strncpy(f.target.strPtr, val, f.bufSize - 1);
-        f.target.strPtr[f.bufSize - 1] = '\0';
+      if (f.target.strPtr && f.cfg.str.bufSize >= 6) {
+        strncpy(f.target.strPtr, val, f.cfg.str.bufSize - 1);
+        f.target.strPtr[f.cfg.str.bufSize - 1] = '\0';
       }
       return true;
 
@@ -912,11 +930,19 @@ bool BLESerialForm::applyFieldValue(uint8_t index, const char* val) {
 
     case FieldKind::Ip:
       if (!BLESerialUI::isValidIpv4(val)) return false;
-      if (f.target.strPtr && f.bufSize >= 16) {
-        strncpy(f.target.strPtr, val, f.bufSize - 1);
-        f.target.strPtr[f.bufSize - 1] = '\0';
+      if (f.target.strPtr && f.cfg.str.bufSize >= 16) {
+        strncpy(f.target.strPtr, val, f.cfg.str.bufSize - 1);
+        f.target.strPtr[f.cfg.str.bufSize - 1] = '\0';
       }
       return true;
+
+    case FieldKind::Pick: {
+      char* endPtr = nullptr;
+      long parsed = strtol(val, &endPtr, 10);
+      if (endPtr == val || *endPtr != '\0' || parsed < 0 || parsed >= f.cfg.pick.count) return false;
+      if (f.target.intPtr) *(f.target.intPtr) = static_cast<int>(parsed);
+      return true;
+    }
   }
   return false;
 }
@@ -926,26 +952,29 @@ bool BLESerialForm::editFieldTextMode(uint8_t index) {
   Field& f = _fields[index];
   switch (f.kind) {
     case FieldKind::Text:
-      return _ui.promptText(f.label, f.placeholder, f.target.strPtr, f.bufSize, f.minLen);
+      return _ui.promptText(f.label, f.cfg.str.placeholder, f.target.strPtr, f.cfg.str.bufSize, f.cfg.str.minLen);
     case FieldKind::Password:
-      return _ui.promptPassword(f.label, f.placeholder, f.target.strPtr, f.bufSize, f.minLen, f.maxLen);
+      return _ui.promptPassword(f.label, f.cfg.str.placeholder, f.target.strPtr, f.cfg.str.bufSize, f.cfg.str.minLen, f.cfg.str.maxLen);
     case FieldKind::IntNumber:
-      return f.target.intPtr && _ui.promptNumber(f.label, nullptr, *(f.target.intPtr), f.intMin, f.intMax, f.unit, f.intStep);
+      return f.target.intPtr && _ui.promptNumber(f.label, nullptr, *(f.target.intPtr), f.cfg.intNum.minVal, f.cfg.intNum.maxVal, f.cfg.intNum.unit, f.cfg.intNum.step);
     case FieldKind::FloatNumber:
-      return f.target.floatPtr && _ui.promptFloat(f.label, nullptr, *(f.target.floatPtr), f.floatMin, f.floatMax, f.unit, f.floatStep, f.decimals);
+      return f.target.floatPtr && _ui.promptFloat(f.label, nullptr, *(f.target.floatPtr), f.cfg.floatNum.minVal, f.cfg.floatNum.maxVal, f.cfg.floatNum.unit, f.cfg.floatNum.step, f.cfg.floatNum.decimals);
     case FieldKind::Toggle:
       if (f.target.boolPtr) *(f.target.boolPtr) = !(*(f.target.boolPtr));
       return true;
     case FieldKind::Pin:
-      return _ui.promptPin(f.label, nullptr, f.target.strPtr, f.bufSize, f.fixedLen, f.minLen, f.maxLen);
+      return _ui.promptPin(f.label, nullptr, f.target.strPtr, f.cfg.str.bufSize, f.cfg.str.fixedLen, f.cfg.str.minLen, f.cfg.str.maxLen);
     case FieldKind::Date:
-      return _ui.promptDate(f.label, nullptr, f.target.strPtr, f.bufSize, f.minDate, f.maxDate);
+      return _ui.promptDate(f.label, nullptr, f.target.strPtr, f.cfg.date.bufSize, f.cfg.date.minDate, f.cfg.date.maxDate);
     case FieldKind::Time:
-      return _ui.promptTime(f.label, nullptr, f.target.strPtr, f.bufSize);
+      return _ui.promptTime(f.label, nullptr, f.target.strPtr, f.cfg.str.bufSize);
     case FieldKind::Days:
       return f.target.maskPtr && _ui.promptDays(f.label, nullptr, *(f.target.maskPtr));
     case FieldKind::Ip:
-      return _ui.promptIp(f.label, nullptr, f.target.strPtr, f.bufSize);
+      return _ui.promptIp(f.label, nullptr, f.target.strPtr, f.cfg.str.bufSize);
+    case FieldKind::Pick:
+      return f.target.intPtr && f.cfg.pick.options && f.cfg.pick.count > 0 &&
+             _ui.promptPick(f.label, nullptr, *(f.target.intPtr), f.cfg.pick.options, f.cfg.pick.count);
   }
   return false;
 }
@@ -957,7 +986,6 @@ bool BLESerialUI::form(const char* title, BLESerialFormBuilder builder,
 
   char line[BLESERIALUI_LINE_BUF];
   char idBuf[8];
-  char valBuf[BLESERIALUI_LINE_BUF];
 
   while (_transport.isConnected()) {
     BLESerialForm f(*this);
@@ -979,10 +1007,11 @@ bool BLESerialUI::form(const char* title, BLESerialFormBuilder builder,
         return false;
       }
 
-      if (parseSetLine(line, idBuf, sizeof(idBuf), valBuf, sizeof(valBuf))) {
+      // Safe in-place decode: outVal advances <= source read cursor in parseSetLine.
+      if (parseSetLine(line, idBuf, sizeof(idBuf), line, sizeof(line))) {
         int idx = atoi(idBuf);
         if (idx >= 1 && idx <= f._count) {
-          if (!f.applyFieldValue(static_cast<uint8_t>(idx - 1), valBuf)) {
+          if (!f.applyFieldValue(static_cast<uint8_t>(idx - 1), line)) {
             hadInvalid = true;
           }
         }
@@ -1023,7 +1052,7 @@ void BLESerialUI::beginScreen(const char* title, const char* backToken, const ch
   _pendingBackToken = backToken;
   _inForm = false;
   if (_richMode) {
-    txF(F("@screen "));
+    txF(F("\n@screen "));
     txEscaped(title ? title : "Menu");
     if (backToken && *backToken) {
       txF(F(" | back:"));
@@ -1048,7 +1077,7 @@ void BLESerialUI::beginPrompt(const char* title, const char* backToken) {
   _pendingBackToken = backToken;
   _inForm = false;
   if (_richMode) {
-    txF(F("@prompt "));
+    txF(F("\n@prompt "));
     txEscaped(title ? title : "Input");
     if (backToken) {
       txF(F(" | back:"));
@@ -1066,7 +1095,7 @@ void BLESerialUI::beginForm(const char* title, const char* backToken, const char
   _pendingBackToken = backToken;
   _inForm = true;
   if (_richMode) {
-    txF(F("@form "));
+    txF(F("\n@form "));
     txEscaped(title ? title : "Settings");
     if (backToken && *backToken) {
       txF(F(" | back:"));
@@ -1095,7 +1124,7 @@ void BLESerialUI::beginWifi(const char* title, const char* backToken, const char
   _pendingBackToken = backToken;
   _inForm = false;
   if (_richMode) {
-    txF(F("@wifi "));
+    txF(F("\n@wifi "));
     txEscaped(title ? title : "Wi-Fi");
     if (backToken && *backToken) {
       txF(F(" | back:"));
@@ -1839,6 +1868,47 @@ void BLESerialUI::fieldIp(const char* id, const char* label, const char* current
     txStr(label ? label : "");
     txF(F(": "));
     txLine((currentVal && *currentVal) ? currentVal : "(unset)");
+  }
+}
+
+void BLESerialUI::fieldPick(const char* id, const char* label, int selectedIndex,
+                            const char* const* options, uint8_t count) {
+  if (!options || count == 0) return;
+  if (selectedIndex < 0 || selectedIndex >= count) selectedIndex = 0;
+
+  if (_richMode) {
+    char idxBuf[8];
+    snprintf(idxBuf, sizeof(idxBuf), "%d", selectedIndex);
+    txF(F("@field "));
+    txEscaped(id ? id : "1");
+    txF(F(" | "));
+    txEscaped(label ? label : "");
+    txF(F(" | pick | value:"));
+    txStr(idxBuf);
+    txF(F(" | options:"));
+    for (uint8_t i = 0; i < count; ++i) {
+      if (i > 0) txChar(',');
+      const char* opt = options[i] ? options[i] : "";
+      while (*opt) {
+        if (*opt == ',' || *opt == '|') {
+          txChar('\\');
+          txChar(*opt);
+        } else if (*opt == '\r' || *opt == '\n') {
+          txChar(' ');
+        } else {
+          txChar(*opt);
+        }
+        ++opt;
+      }
+    }
+    txChar('\n');
+  } else {
+    txChar('[');
+    txStr(id ? id : "1");
+    txF(F("] "));
+    txStr(label ? label : "");
+    txF(F(": "));
+    txLine(options[selectedIndex] ? options[selectedIndex] : "");
   }
 }
 

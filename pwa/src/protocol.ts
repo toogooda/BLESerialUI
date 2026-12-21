@@ -73,7 +73,7 @@ export interface InputElement {
   placeholder?: string;
 }
 
-export type FieldType = 'text' | 'number' | 'password' | 'toggle' | 'pin' | 'date' | 'time' | 'days' | 'ip';
+export type FieldType = 'text' | 'number' | 'password' | 'toggle' | 'pin' | 'date' | 'time' | 'days' | 'ip' | 'pick';
 
 export interface FieldElement {
   kind: 'field';
@@ -91,6 +91,7 @@ export interface FieldElement {
   minlen?: number;
   maxlen?: number;
   placeholder?: string;
+  options?: string[];
 }
 
 export interface ApElement {
@@ -193,6 +194,25 @@ function toOptionalNum(v: string | undefined): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
+function splitEscapedComma(raw: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === '\\' && i + 1 < raw.length && raw[i + 1] === ',') {
+      cur += ',';
+      i++;
+    } else if (ch === ',') {
+      out.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur.trim());
+  return out;
+}
+
 export class ProtocolParser {
   private buffer = '';
   private draft: UiScreen | null = null;
@@ -211,6 +231,10 @@ export class ProtocolParser {
     for (let i = 0; i < chunk.length; i++) {
       const ch = chunk[i];
       if (ch === '\x05') {
+        if (this.buffer.length > 0) {
+          this.processLine(this.buffer);
+          this.buffer = '';
+        }
         this.onEvent({ type: 'enq' });
         continue;
       }
@@ -433,7 +457,7 @@ export class ProtocolParser {
         const parts = splitFields(rest);
         if (parts.length < 3) break;
         const rawType = (parts[2] || 'text').toLowerCase();
-        const validTypes: readonly FieldType[] = ['text', 'number', 'password', 'toggle', 'pin', 'date', 'time', 'days', 'ip'];
+        const validTypes: readonly FieldType[] = ['text', 'number', 'password', 'toggle', 'pin', 'date', 'time', 'days', 'ip', 'pick'];
         const fieldType: FieldType = (validTypes as readonly string[]).includes(rawType)
           ? (rawType as FieldType)
           : 'text';
@@ -454,6 +478,7 @@ export class ProtocolParser {
           minlen: toOptionalNum(mods.minlen),
           maxlen: toOptionalNum(mods.maxlen),
           placeholder: mods.placeholder,
+          options: fieldType === 'pick' && mods.options ? splitEscapedComma(mods.options) : undefined,
         });
         break;
       }
