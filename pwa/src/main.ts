@@ -26,7 +26,7 @@ interface LogEntry {
   time: string;
 }
 
-const APP_VERSION = 'v1.4.0';
+const APP_VERSION = 'v1.5.0';
 const urlParams = new URLSearchParams(window.location.search);
 const qrPrefix = urlParams.get('prefix')?.trim() || '';
 const qrTitle = urlParams.get('title')?.trim() || 'BLESerialUI';
@@ -227,6 +227,8 @@ const parser = new ProtocolParser((ev: ProtocolEvent) => {
               draft[el.id] = el.value === '1' || el.value === 'true' ? '1' : '0';
             } else if (el.fieldType === 'days') {
               draft[el.id] = /^[01]{7}$/.test(el.value || '') ? el.value! : '0000000';
+            } else if (el.fieldType === 'pick') {
+              draft[el.id] = el.value && /^\d+$/.test(el.value) ? el.value : '0';
             } else {
               draft[el.id] = el.value ?? '';
             }
@@ -937,6 +939,37 @@ function renderFormField(field: FieldElement): string {
   const label = escapeHtml(field.label);
   const draftVal = appState.formDraft[field.id] ?? field.value ?? '';
   const val = escapeHtml(draftVal);
+
+  if (field.fieldType === 'pick') {
+    const opts = field.options && field.options.length > 0 ? field.options : [];
+    const parsedIdx = Number(draftVal);
+    const selectedIdx = Number.isInteger(parsedIdx) && parsedIdx >= 0 && parsedIdx < opts.length ? parsedIdx : 0;
+    if (opts.length <= 3) {
+      return `
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3.5 space-y-2">
+          <div class="text-xs font-semibold text-slate-600 dark:text-slate-300">${label}</div>
+          <div class="grid gap-2" style="grid-template-columns: repeat(${Math.max(1, opts.length)}, minmax(0, 1fr));">
+            ${opts.map((opt, idx) => {
+              const active = idx === selectedIdx;
+              return `<button type="button" data-form-pick-field="${fid}" data-form-pick-idx="${idx}" aria-pressed="${active ? 'true' : 'false'}"
+                class="py-2.5 px-3 rounded-xl border text-xs font-semibold transition active:scale-[0.98] ${
+                  active
+                    ? 'bg-sky-500 border-sky-500 text-white shadow-sm'
+                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-sky-400'
+                }">${escapeHtml(opt)}</button>`;
+            }).join('')}
+          </div>
+        </div>`;
+    }
+    return `
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 focus-within:border-sky-500 px-3.5 py-2.5 space-y-1 transition">
+        <label for="fld_${fid}" class="block text-xs font-semibold text-slate-600 dark:text-slate-300">${label}</label>
+        <select id="fld_${fid}" data-form-field="${fid}"
+          class="w-full bg-transparent text-sm font-semibold outline-none">
+          ${opts.map((opt, idx) => `<option value="${idx}" ${idx === selectedIdx ? 'selected' : ''} class="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">${escapeHtml(opt)}</option>`).join('')}
+        </select>
+      </div>`;
+  }
 
   if (field.fieldType === 'toggle') {
     const checked = draftVal === '1' || draftVal === 'true';
@@ -1655,16 +1688,41 @@ function bindEvents(root: HTMLElement): void {
       }
     }
 
-    multiForm.querySelectorAll<HTMLInputElement>('[data-form-field]').forEach((inp) => {
+    multiForm.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-form-field]').forEach((inp) => {
       const fid = inp.dataset.formField;
       if (!fid) return;
-      inp.addEventListener('input', () => {
+      const syncVal = () => {
         const meta = formFields.find((f) => f.id === fid);
-        if (meta?.fieldType === 'pin') {
+        if (meta?.fieldType === 'pin' && inp instanceof HTMLInputElement) {
           const digits = inp.value.replace(/\D/g, '');
           if (inp.value !== digits) inp.value = digits;
         }
         appState.formDraft[fid] = inp.value;
+      };
+      inp.addEventListener('input', syncVal);
+      inp.addEventListener('change', syncVal);
+    });
+
+    multiForm.querySelectorAll<HTMLButtonElement>('[data-form-pick-field]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const fid = btn.dataset.formPickField;
+        const idx = btn.dataset.formPickIdx;
+        if (!fid || idx === undefined) return;
+        appState.formDraft[fid] = idx;
+        multiForm.querySelectorAll<HTMLButtonElement>(`[data-form-pick-field="${CSS.escape(fid)}"]`).forEach((b) => {
+          const active = b.dataset.formPickIdx === idx;
+          b.setAttribute('aria-pressed', active ? 'true' : 'false');
+          b.classList.toggle('bg-sky-500', active);
+          b.classList.toggle('border-sky-500', active);
+          b.classList.toggle('text-white', active);
+          b.classList.toggle('shadow-sm', active);
+          b.classList.toggle('bg-white', !active);
+          b.classList.toggle('dark:bg-slate-900', !active);
+          b.classList.toggle('border-slate-200', !active);
+          b.classList.toggle('dark:border-slate-700', !active);
+          b.classList.toggle('text-slate-700', !active);
+          b.classList.toggle('dark:text-slate-200', !active);
+        });
       });
     });
 

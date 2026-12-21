@@ -39,6 +39,12 @@
   #endif
 #endif
 
+#if defined(__GNUC__) || defined(__clang__)
+  #define BLESERIALUI_NOINLINE __attribute__((noinline))
+#else
+  #define BLESERIALUI_NOINLINE
+#endif
+
 // Day-of-week bitmask flags (Mon = bit 0 .. Sun = bit 6)
 #define BLESERIALUI_MON      0x01
 #define BLESERIALUI_TUE      0x02
@@ -156,7 +162,6 @@ private:
     EntryKind kind;
     const char* label;
     const char* hintText;
-    const char* unit;
     union {
       BLESerialMenuFn subFn;
       BLESerialActionFn actionUiFn;
@@ -167,22 +172,34 @@ private:
       char* strPtr;
       uint8_t* maskPtr;
     } target;
-    const char* const* options;
-    size_t bufSize;
-    int intMin;
-    int intMax;
-    int intStep;
-    float floatMin;
-    float floatMax;
-    float floatStep;
-    uint8_t optCount;
-    uint8_t minLen;
-    uint8_t maxLen;
-    uint8_t decimals;
+    union {
+      struct {
+        size_t bufSize;
+        uint8_t minLen;
+        uint8_t maxLen;
+      } str;
+      struct {
+        const char* unit;
+        int minVal;
+        int maxVal;
+        int step;
+      } intNum;
+      struct {
+        const char* unit;
+        float minVal;
+        float maxVal;
+        float step;
+        uint8_t decimals;
+      } floatNum;
+      struct {
+        const char* const* options;
+        uint8_t count;
+      } pick;
+    } cfg;
   };
 
   bool addEntry(const Entry& e, uint8_t& outTokenIndex);
-  void executeEntry(uint8_t index);
+  BLESERIALUI_NOINLINE void executeEntry(uint8_t index);
 
   BLESerialUI& _ui;
   Entry _entries[BLESERIALUI_MAX_ITEMS];
@@ -207,6 +224,7 @@ public:
   void time(const char* label, char* buf, size_t bufSize);
   void days(const char* label, uint8_t& dayMask);
   void ip(const char* label, char* buf, size_t bufSize);
+  void pick(const char* label, int& index, const char* const* options, uint8_t count);
 
 private:
   friend class BLESerialUI;
@@ -221,16 +239,13 @@ private:
     Date,
     Time,
     Days,
-    Ip
+    Ip,
+    Pick
   };
 
   struct Field {
     FieldKind kind;
     const char* label;
-    const char* unit;
-    const char* placeholder;
-    const char* minDate;
-    const char* maxDate;
     union {
       bool* boolPtr;
       int* intPtr;
@@ -238,22 +253,42 @@ private:
       char* strPtr;
       uint8_t* maskPtr;
     } target;
-    size_t bufSize;
-    int intMin;
-    int intMax;
-    int intStep;
-    float floatMin;
-    float floatMax;
-    float floatStep;
-    uint8_t minLen;
-    uint8_t maxLen;
-    uint8_t fixedLen;
-    uint8_t decimals;
+    union {
+      struct {
+        const char* placeholder;
+        size_t bufSize;
+        uint8_t minLen;
+        uint8_t maxLen;
+        uint8_t fixedLen;
+      } str;
+      struct {
+        const char* minDate;
+        const char* maxDate;
+        size_t bufSize;
+      } date;
+      struct {
+        const char* unit;
+        int minVal;
+        int maxVal;
+        int step;
+      } intNum;
+      struct {
+        const char* unit;
+        float minVal;
+        float maxVal;
+        float step;
+        uint8_t decimals;
+      } floatNum;
+      struct {
+        const char* const* options;
+        uint8_t count;
+      } pick;
+    } cfg;
   };
 
   bool addField(const Field& f, uint8_t& outId);
-  bool applyFieldValue(uint8_t index, const char* val);
-  bool editFieldTextMode(uint8_t index);
+  BLESERIALUI_NOINLINE bool applyFieldValue(uint8_t index, const char* val);
+  BLESERIALUI_NOINLINE bool editFieldTextMode(uint8_t index);
 
   BLESerialUI& _ui;
   Field _fields[BLESERIALUI_MAX_FORM_FIELDS];
@@ -333,6 +368,8 @@ public:
   void fieldTime(const char* id, const char* label, const char* currentVal = nullptr);
   void fieldDays(const char* id, const char* label, uint8_t dayMask);
   void fieldIp(const char* id, const char* label, const char* currentVal = nullptr);
+  void fieldPick(const char* id, const char* label, int selectedIndex,
+                 const char* const* options, uint8_t count);
 
   // Parses "@set <id> | <value>" (unescaping \| -> |). Returns true if matched.
   static bool parseSetLine(const char* line, char* outId, size_t idSize, char* outVal, size_t valSize);

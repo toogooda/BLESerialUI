@@ -216,6 +216,7 @@ describe('ProtocolParser', () => {
         '@field 7 | Start Time | time | value:07:30\n' +
         '@field 8 | Active Days | days | value:1111100\n' +
         '@field 9 | Broker IP | ip | value:192.168.68.54\n' +
+        '@field 10 | Gate Action | pick | value:1 | options:Close Gate,Open Gate\n' +
         '@end\n'
     );
 
@@ -227,7 +228,7 @@ describe('ProtocolParser', () => {
       expect(screenEv.screen.subtitle).toBe('Broker login');
       expect(screenEv.screen.submitLabel).toBe('Save Login');
       expect(screenEv.screen.backToken).toBe('b');
-      expect(screenEv.screen.elements).toHaveLength(9);
+      expect(screenEv.screen.elements).toHaveLength(10);
       expect(screenEv.screen.elements[0]).toMatchObject({ kind: 'field', id: '1', fieldType: 'text', value: 'admin', maxlen: 30 });
       expect(screenEv.screen.elements[1]).toMatchObject({ kind: 'field', id: '2', fieldType: 'password', placeholder: 'Leave blank to keep' });
       expect(screenEv.screen.elements[2]).toMatchObject({ kind: 'field', id: '3', fieldType: 'number', value: '1883', min: 1, max: 65535 });
@@ -237,6 +238,23 @@ describe('ProtocolParser', () => {
       expect(screenEv.screen.elements[6]).toMatchObject({ kind: 'field', id: '7', fieldType: 'time', value: '07:30' });
       expect(screenEv.screen.elements[7]).toMatchObject({ kind: 'field', id: '8', fieldType: 'days', value: '1111100' });
       expect(screenEv.screen.elements[8]).toMatchObject({ kind: 'field', id: '9', fieldType: 'ip', value: '192.168.68.54' });
+      expect(screenEv.screen.elements[9]).toMatchObject({ kind: 'field', id: '10', fieldType: 'pick', value: '1', options: ['Close Gate', 'Open Gate'] });
+    }
+  });
+
+  it('recovers cleanly when stray partial bytes precede ENQ and @prompt', () => {
+    const events: ProtocolEvent[] = [];
+    const parser = new ProtocolParser((ev) => events.push(ev));
+
+    parser.feed('...\x05@prompt Gate Access PIN | back:\n@input pin | len:4\n@end\n');
+
+    expect(events.some((e) => e.type === 'enq')).toBe(true);
+    const screenEv = events.find((e) => e.type === 'screen');
+    expect(screenEv && screenEv.type === 'screen').toBe(true);
+    if (screenEv && screenEv.type === 'screen') {
+      expect(screenEv.screen.kind).toBe('prompt');
+      expect(screenEv.screen.title).toBe('Gate Access PIN');
+      expect(screenEv.screen.elements).toHaveLength(1);
     }
   });
 });
