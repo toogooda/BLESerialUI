@@ -60,6 +60,7 @@ Screens are buffered by the client and replace the active view cleanly upon rece
 - `@busy <Message>` — Loading spinner overlay (cleared automatically by the next screen or banner).
 - `@toast <Message>` — Success/info toast banner.
 - `@error <Message>` — Error banner.
+- `@disconnect [<Reason>]` — Instructs the client to close the BLE connection immediately and return to the Connect screen with an optional reason banner (automatically emitted on inactivity timeout or exhausted PIN attempts).
 - `@val <id> | <Value>` — Updates the `@info` tile matching `id:<id>` in-place without redrawing the screen.
 - `@pt <number>` — Appends a numeric data point to the active `@chart` (e.g. `@pt 2.45`).
 

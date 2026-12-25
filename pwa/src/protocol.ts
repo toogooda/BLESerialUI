@@ -131,6 +131,7 @@ export type ProtocolEvent =
   | { type: 'busy'; message: string }
   | { type: 'toast'; message: string }
   | { type: 'error'; message: string }
+  | { type: 'disconnect'; reason: string }
   | { type: 'val'; id: string; value: string }
   | { type: 'pt'; value: number }
   | { type: 'raw'; line: string };
@@ -304,6 +305,10 @@ export class ProtocolParser {
 
       case '@error':
         this.onEvent({ type: 'error', message: rest });
+        break;
+
+      case '@disconnect':
+        this.onEvent({ type: 'disconnect', reason: rest });
         break;
 
       case '@val': {
