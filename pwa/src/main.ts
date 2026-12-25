@@ -26,7 +26,7 @@ interface LogEntry {
   time: string;
 }
 
-const APP_VERSION = 'v1.7.1';
+const APP_VERSION = 'v1.7.2';
 const urlParams = new URLSearchParams(window.location.search);
 const qrPrefix = urlParams.get('prefix')?.trim() || '';
 const qrTitle = urlParams.get('title')?.trim() || 'BLESerialUI';
@@ -331,6 +331,9 @@ async function connectBle(): Promise<void> {
   if (appState.connecting) return;
   appState.connecting = true;
   appState.banner = null;
+  appState.screen = null;
+  appState.consoleMode = false;
+  appState.consoleLines = [];
   render();
 
   try {
@@ -361,7 +364,9 @@ async function connectBle(): Promise<void> {
     );
 
     appState.transport = transport;
-    appState.busyMessage = 'Waiting for device menu...';
+    if (!appState.screen && !appState.consoleMode) {
+      appState.busyMessage = 'Waiting for device menu...';
+    }
     addLog('sys', `Connected to ${transport.deviceName} (${transport.profile})`);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -378,6 +383,9 @@ async function connectBle(): Promise<void> {
 function startDemo(): void {
   parser.reset();
   appState.banner = null;
+  appState.screen = null;
+  appState.consoleMode = false;
+  appState.consoleLines = [];
   appState.busyMessage = 'Starting interactive demo...';
   appState.transport = new DemoTransport({
     onData: (text) => parser.feed(text),
@@ -386,6 +394,8 @@ function startDemo(): void {
       popNavHistory(appState.historyDepth);
       appState.transport = null;
       appState.screen = null;
+      appState.consoleMode = false;
+      appState.consoleLines = [];
       appState.busyMessage = null;
       appState.confirmModal = null;
       render();
@@ -401,6 +411,8 @@ async function disconnect(): Promise<void> {
   popNavHistory(appState.historyDepth);
   appState.transport = null;
   appState.screen = null;
+  appState.consoleMode = false;
+  appState.consoleLines = [];
   appState.busyMessage = null;
   appState.confirmModal = null;
   if (t) {
