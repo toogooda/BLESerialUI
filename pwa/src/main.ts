@@ -26,7 +26,7 @@ interface LogEntry {
   time: string;
 }
 
-const APP_VERSION = 'v1.5.1';
+const APP_VERSION = 'v1.6.2';
 const urlParams = new URLSearchParams(window.location.search);
 const qrPrefix = urlParams.get('prefix')?.trim() || '';
 const qrTitle = urlParams.get('title')?.trim() || 'BLESerialUI';
@@ -725,7 +725,7 @@ function renderInputForm(input: InputElement): string {
           <div class="flex items-center justify-between gap-3">
             <button type="button" data-step="${-step}" class="w-11 h-11 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-lg font-semibold hover:border-sky-500 active:scale-95 transition">−</button>
             <div class="flex items-baseline justify-center gap-1.5 min-w-0">
-              <input id="promptField" type="number" step="${step}"
+              <input id="promptField" type="number" step="any"
                 ${input.min !== undefined ? `min="${input.min}"` : ''}
                 ${input.max !== undefined ? `max="${input.max}"` : ''}
                 value="${escapeHtml(initialNum)}"
@@ -1041,7 +1041,7 @@ function renderFormField(field: FieldElement): string {
         </div>
         <div class="flex items-center justify-between gap-2">
           <button type="button" data-form-step-field="${fid}" data-form-step="${-step}" class="w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base font-semibold hover:border-sky-500 active:scale-95 transition shrink-0">−</button>
-          <input id="fld_${fid}" data-form-field="${fid}" type="number" step="${step}"
+          <input id="fld_${fid}" data-form-field="${fid}" type="number" step="any"
             ${field.min !== undefined ? `min="${field.min}"` : ''}
             ${field.max !== undefined ? `max="${field.max}"` : ''}
             value="${escapeHtml(initialNum)}"
