@@ -1,6 +1,6 @@
 {
   "name": "BLESerialUI",
-  "version": "1.7.1",
+  "version": "1.7.2",
   "description": "Firmware-driven modern graphical setup UI over BLE UART for ESP32 and Arduino (JDY-23) with automatic plain-text fallback.",
   "keywords": ["ble", "bluetooth", "serial", "ui", "menu", "esp32", "jdy-23", "wifi", "arduino"],
   "repository": {
