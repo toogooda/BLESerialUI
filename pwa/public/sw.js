@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bleserialui-v1.6.2';
+const CACHE_NAME = 'bleserialui-v1.7.0';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

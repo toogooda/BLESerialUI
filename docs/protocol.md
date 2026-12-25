@@ -61,6 +61,7 @@ Screens are buffered by the client and replace the active view cleanly upon rece
 - `@toast <Message>` — Success/info toast banner.
 - `@error <Message>` — Error banner.
 - `@disconnect [<Reason>]` — Instructs the client to close the BLE connection immediately and return to the Connect screen with an optional reason banner (automatically emitted on inactivity timeout or exhausted PIN attempts).
+- `@console [<Title>]` — Switches the client into a full-page live serial monitor view (with Pause/Copy/Clear/Disconnect controls) so the device can exit the menu loop and stream plain debug logs unblocked.
 - `@val <id> | <Value>` — Updates the `@info` tile matching `id:<id>` in-place without redrawing the screen.
 - `@pt <number>` — Appends a numeric data point to the active `@chart` (e.g. `@pt 2.45`).
 

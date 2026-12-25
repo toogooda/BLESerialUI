@@ -517,6 +517,22 @@ void BLESerialUI::disconnect(const char* reason) {
   _transport.disconnect();
 }
 
+void BLESerialUI::enterConsole(const char* title) {
+  if (_richMode) {
+    txF(F("\n@console"));
+    if (title && *title) {
+      txChar(' ');
+      txEscaped(title);
+    }
+    txChar('\n');
+  } else {
+    txF(F("\n--- "));
+    txStr((title && *title) ? title : "Serial Console");
+    txF(F(" ---\n"));
+  }
+  txFlush();
+}
+
 void BLESerialUI::txEscaped(const char* s) {
   if (!s) return;
   const char* p = s;
