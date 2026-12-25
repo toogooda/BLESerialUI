@@ -381,6 +381,7 @@ public:
   void busy(const char* message);
   void toast(const char* message);
   void error(const char* message);
+  void disconnect(const char* reason = nullptr);
   void updateValue(const char* id, const char* value);
   void chartPoint(float value, uint8_t decimals = 2);
 
@@ -420,6 +421,7 @@ private:
   void txFlush();
   void errorF(const __FlashStringHelper* msg);
   void toastF(const __FlashStringHelper* msg);
+  void disconnectF(const __FlashStringHelper* reason);
   bool isHandshakeCommand(const char* line);
   void trimLine(char* s);
 

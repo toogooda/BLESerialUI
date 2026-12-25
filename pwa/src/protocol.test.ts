@@ -257,6 +257,18 @@ describe('ProtocolParser', () => {
       expect(screenEv.screen.elements).toHaveLength(1);
     }
   });
+
+  it('parses @disconnect with and without reason', () => {
+    const events: ProtocolEvent[] = [];
+    const parser = new ProtocolParser((ev) => events.push(ev));
+
+    parser.feed('@disconnect Session timed out\n@disconnect\n');
+
+    const discEvents = events.filter((e) => e.type === 'disconnect');
+    expect(discEvents).toHaveLength(2);
+    expect(discEvents[0]).toEqual({ type: 'disconnect', reason: 'Session timed out' });
+    expect(discEvents[1]).toEqual({ type: 'disconnect', reason: '' });
+  });
 });
 
 describe('chunkBytes', () => {

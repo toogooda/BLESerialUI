@@ -475,6 +475,48 @@ void BLESerialUI::errorF(const __FlashStringHelper* msg) {
   txFlush();
 }
 
+void BLESerialUI::disconnectF(const __FlashStringHelper* reason) {
+  if (_richMode) {
+    txF(F("\n@disconnect"));
+    if (reason) {
+      txChar(' ');
+      txF(reason);
+    }
+    txChar('\n');
+  } else {
+    txF(F("\n! Disconnected"));
+    if (reason) {
+      txF(F(": "));
+      txF(reason);
+    }
+    txChar('\n');
+  }
+  txFlush();
+  delay(120);
+  _transport.disconnect();
+}
+
+void BLESerialUI::disconnect(const char* reason) {
+  if (_richMode) {
+    txF(F("\n@disconnect"));
+    if (reason && *reason) {
+      txChar(' ');
+      txEscaped(reason);
+    }
+    txChar('\n');
+  } else {
+    txF(F("\n! Disconnected"));
+    if (reason && *reason) {
+      txF(F(": "));
+      txStr(reason);
+    }
+    txChar('\n');
+  }
+  txFlush();
+  delay(120);
+  _transport.disconnect();
+}
+
 void BLESerialUI::txEscaped(const char* s) {
   if (!s) return;
   const char* p = s;
@@ -2240,7 +2282,7 @@ bool BLESerialUI::requirePin(const char* title, const char* expectedPin, uint8_t
       snprintf(msg, sizeof(msg), "Incorrect PIN (%u %s left)", left, left == 1 ? "try" : "tries");
       error(msg);
     } else {
-      errorF(F("Too many attempts"));
+      disconnectF(F("Too many PIN attempts"));
     }
   }
   return false;
@@ -2545,6 +2587,7 @@ BLESerialReadResult BLESerialUI::waitLine(char* buf, size_t bufSize, uint32_t ti
     }
 
     if (limit > 0 && (millis() - start >= limit)) {
+      disconnectF(F("Session timed out"));
       return BLESerialReadResult::Timeout;
     }
 

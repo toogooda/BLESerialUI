@@ -26,7 +26,7 @@ interface LogEntry {
   time: string;
 }
 
-const APP_VERSION = 'v1.5.0';
+const APP_VERSION = 'v1.5.1';
 const urlParams = new URLSearchParams(window.location.search);
 const qrPrefix = urlParams.get('prefix')?.trim() || '';
 const qrTitle = urlParams.get('title')?.trim() || 'BLESerialUI';
@@ -278,6 +278,23 @@ const parser = new ProtocolParser((ev: ProtocolEvent) => {
       updateLiveChartDom(chartEl);
       break;
     }
+    case 'disconnect': {
+      const msg = ev.reason ? `Disconnected: ${ev.reason}` : 'Disconnected by device';
+      addLog('sys', msg);
+      clearPending();
+      const activeTransport = appState.transport;
+      appState.transport = null;
+      appState.screen = null;
+      appState.busyMessage = null;
+      appState.confirmModal = null;
+      popNavHistory(appState.historyDepth);
+      if (activeTransport) {
+        activeTransport.disconnect();
+      }
+      showBanner('toast', msg);
+      render();
+      break;
+    }
   }
 });
 
@@ -298,6 +315,7 @@ async function connectBle(): Promise<void> {
         onData: (text) => parser.feed(text),
         onTxLog: (line) => addLog('tx', line === '' ? '(empty line / cancel)' : line),
         onDisconnect: () => {
+          if (!appState.transport) return;
           addLog('sys', 'Device disconnected');
           clearPending();
           popNavHistory(appState.historyDepth);
