@@ -26,7 +26,7 @@ interface LogEntry {
   time: string;
 }
 
-const APP_VERSION = 'v1.7.0';
+const APP_VERSION = 'v1.7.1';
 const urlParams = new URLSearchParams(window.location.search);
 const qrPrefix = urlParams.get('prefix')?.trim() || '';
 const qrTitle = urlParams.get('title')?.trim() || 'BLESerialUI';
@@ -1203,13 +1203,13 @@ function renderScreenContent(): string {
   const otherEls = screen.elements.filter((e) => e.kind !== 'info');
 
   const infoGrid = infoEls.length
-    ? `<div class="grid ${infoEls.length === 1 ? 'grid-cols-1' : infoEls.length === 3 ? 'grid-cols-3' : 'grid-cols-2'} gap-2.5">
+    ? `<div class="flex flex-wrap gap-2.5">
         ${infoEls
           .map(
             (el) => `
-          <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-3.5 py-2.5">
-            ${el.label ? `<div class="text-xs text-slate-500 dark:text-slate-400 truncate">${escapeHtml(el.label)}</div>` : ''}
-            <div ${el.id ? `data-info-id="${escapeHtml(el.id)}"` : ''} class="text-sm font-semibold mt-0.5 truncate tabular-nums">${escapeHtml(el.value)}</div>
+          <div class="flex-auto min-w-[5.5rem] max-w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-3.5 py-2.5">
+            ${el.label ? `<div class="text-xs text-slate-500 dark:text-slate-400">${escapeHtml(el.label)}</div>` : ''}
+            <div ${el.id ? `data-info-id="${escapeHtml(el.id)}"` : ''} class="text-sm font-semibold mt-0.5 break-words tabular-nums">${escapeHtml(el.value)}</div>
           </div>`
           )
           .join('')}
