@@ -26,7 +26,7 @@ interface LogEntry {
   time: string;
 }
 
-const APP_VERSION = 'v1.6.2';
+const APP_VERSION = 'v1.7.0';
 const urlParams = new URLSearchParams(window.location.search);
 const qrPrefix = urlParams.get('prefix')?.trim() || '';
 const qrTitle = urlParams.get('title')?.trim() || 'BLESerialUI';
@@ -53,6 +53,10 @@ const appState = {
   ignorePopCount: 0,
   showLog: false,
   logs: [] as LogEntry[],
+  consoleMode: false,
+  consoleTitle: 'Serial Console',
+  consolePaused: false,
+  consoleLines: [] as { time: string; text: string }[],
   deferredInstall: null as BeforeInstallPromptEvent | null,
   darkMode: false,
 };
@@ -178,6 +182,14 @@ const parser = new ProtocolParser((ev: ProtocolEvent) => {
       break;
     case 'raw':
       addLog('rx', ev.line);
+      if (appState.consoleMode && !appState.consolePaused && !ev.line.startsWith('@console')) {
+        const now = new Date();
+        appState.consoleLines.push({ time: now.toTimeString().slice(0, 8), text: ev.line });
+        if (appState.consoleLines.length > 300) {
+          appState.consoleLines.splice(0, appState.consoleLines.length - 300);
+        }
+        renderConsoleLinesOnly();
+      }
       break;
     case 'busy':
       clearPending();
@@ -211,6 +223,7 @@ const parser = new ProtocolParser((ev: ProtocolEvent) => {
       break;
     case 'screen': {
       clearPending();
+      appState.consoleMode = false;
       appState.busyMessage = null;
       appState.pinVisible = false;
       appState.chartPoints = [];
@@ -285,6 +298,8 @@ const parser = new ProtocolParser((ev: ProtocolEvent) => {
       const activeTransport = appState.transport;
       appState.transport = null;
       appState.screen = null;
+      appState.consoleMode = false;
+      appState.consoleLines = [];
       appState.busyMessage = null;
       appState.confirmModal = null;
       popNavHistory(appState.historyDepth);
@@ -292,6 +307,20 @@ const parser = new ProtocolParser((ev: ProtocolEvent) => {
         activeTransport.disconnect();
       }
       showBanner('toast', msg);
+      render();
+      break;
+    }
+    case 'console': {
+      clearPending();
+      appState.busyMessage = null;
+      appState.confirmModal = null;
+      appState.screen = null;
+      appState.consoleMode = true;
+      appState.consoleTitle = ev.title || 'Serial Console';
+      appState.consolePaused = false;
+      appState.consoleLines = [];
+      appState.showLog = false;
+      popNavHistory(appState.historyDepth);
       render();
       break;
     }
@@ -321,6 +350,8 @@ async function connectBle(): Promise<void> {
           popNavHistory(appState.historyDepth);
           appState.transport = null;
           appState.screen = null;
+          appState.consoleMode = false;
+          appState.consoleLines = [];
           appState.busyMessage = null;
           appState.confirmModal = null;
           showBanner('toast', 'Disconnected from device');
@@ -1340,6 +1371,64 @@ function renderLogEntriesOnly(): void {
   if (el) el.innerHTML = formatLogEntries();
 }
 
+function formatConsoleLines(): string {
+  if (appState.consoleLines.length === 0) {
+    return '<div class="text-slate-400">Waiting for serial output…</div>';
+  }
+  return appState.consoleLines
+    .map(
+      (entry) =>
+        `<div class="break-all leading-relaxed"><span class="text-slate-400 dark:text-slate-500 select-none mr-2">${entry.time}</span><span>${escapeHtml(entry.text)}</span></div>`
+    )
+    .join('');
+}
+
+function renderConsoleLinesOnly(): void {
+  const el = document.getElementById('consoleOutput');
+  if (!el) return;
+  el.innerHTML = formatConsoleLines();
+  el.scrollTop = el.scrollHeight;
+  const countEl = document.getElementById('consoleCount');
+  if (countEl) countEl.textContent = `${appState.consoleLines.length} lines`;
+}
+
+function renderConsoleView(): string {
+  const transport = appState.transport!;
+  return `
+    <div id="layoutFrame" class="h-dvh overflow-hidden flex flex-col items-center p-3 sm:p-6">
+      <div id="layoutColumn" class="w-full max-w-2xl h-full flex flex-col min-h-0">
+        <div class="flex-1 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl shadow-slate-900/5 dark:shadow-black/30 overflow-hidden flex flex-col min-h-0">
+          <header class="shrink-0 px-4 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full ${appState.consolePaused ? 'bg-amber-500' : 'bg-emerald-500 pulse-dot'} shrink-0"></span>
+                <h1 class="text-sm sm:text-base font-bold tracking-tight truncate">${escapeHtml(appState.consoleTitle)}</h1>
+              </div>
+              <p class="text-xs text-slate-500 dark:text-slate-400 truncate">${escapeHtml(transport.deviceName)} · Live Serial Monitor</p>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button data-action="toggle-theme" class="w-8 h-8 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-center text-xs hover:border-sky-500 transition" title="Toggle theme">${appState.darkMode ? '☀️' : '🌙'}</button>
+              <button data-action="disconnect" class="px-3 h-8 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-500 transition">Disconnect</button>
+            </div>
+          </header>
+
+          <div class="shrink-0 px-4 py-2 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 flex items-center justify-between gap-2">
+            <span id="consoleCount" class="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">${appState.consoleLines.length} lines</span>
+            <div class="flex items-center gap-1.5">
+              <button data-action="toggle-console-pause" class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-sky-500 transition">${appState.consolePaused ? 'Resume' : 'Pause'}</button>
+              <button data-action="copy-console" class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-sky-500 transition">Copy</button>
+              <button data-action="clear-console" class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-sky-500 transition">Clear</button>
+            </div>
+          </div>
+
+          <div id="consoleOutput" class="flex-1 min-h-0 overflow-y-auto p-4 font-mono text-xs bg-slate-950 text-slate-100 thin-scroll space-y-0.5">
+            ${formatConsoleLines()}
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
 function renderConfirmModal(): string {
   if (!appState.confirmModal) return '';
   return `
@@ -1358,6 +1447,9 @@ function renderConfirmModal(): string {
 }
 
 function renderConnectedView(): string {
+  if (appState.consoleMode) {
+    return renderConsoleView();
+  }
   const transport = appState.transport!;
   const screen = appState.screen;
   const hasBack = screen?.backToken !== undefined && !appState.busyMessage;
@@ -1439,6 +1531,24 @@ function bindEvents(root: HTMLElement): void {
           appState.logs = [];
           renderLogEntriesOnly();
           break;
+        case 'toggle-console-pause':
+          appState.consolePaused = !appState.consolePaused;
+          render();
+          break;
+        case 'clear-console':
+          appState.consoleLines = [];
+          renderConsoleLinesOnly();
+          break;
+        case 'copy-console': {
+          const text = appState.consoleLines.map((l) => `${l.time} ${l.text}`).join('\n');
+          if (navigator.clipboard && text) {
+            navigator.clipboard.writeText(text).then(
+              () => showBanner('toast', 'Copied console log'),
+              () => showBanner('error', 'Could not copy log')
+            );
+          }
+          break;
+        }
         case 'toggle-chart-pause':
           appState.chartPaused = !appState.chartPaused;
           render();

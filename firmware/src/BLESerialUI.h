@@ -382,6 +382,7 @@ public:
   void toast(const char* message);
   void error(const char* message);
   void disconnect(const char* reason = nullptr);
+  void enterConsole(const char* title = nullptr);
   void updateValue(const char* id, const char* value);
   void chartPoint(float value, uint8_t decimals = 2);
 

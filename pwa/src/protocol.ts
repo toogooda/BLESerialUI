@@ -132,6 +132,7 @@ export type ProtocolEvent =
   | { type: 'toast'; message: string }
   | { type: 'error'; message: string }
   | { type: 'disconnect'; reason: string }
+  | { type: 'console'; title: string }
   | { type: 'val'; id: string; value: string }
   | { type: 'pt'; value: number }
   | { type: 'raw'; line: string };
@@ -309,6 +310,11 @@ export class ProtocolParser {
 
       case '@disconnect':
         this.onEvent({ type: 'disconnect', reason: rest });
+        break;
+
+      case '@console':
+        this.draft = null;
+        this.onEvent({ type: 'console', title: rest || 'Serial Console' });
         break;
 
       case '@val': {

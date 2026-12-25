@@ -269,6 +269,18 @@ describe('ProtocolParser', () => {
     expect(discEvents[0]).toEqual({ type: 'disconnect', reason: 'Session timed out' });
     expect(discEvents[1]).toEqual({ type: 'disconnect', reason: '' });
   });
+
+  it('parses @console with and without title', () => {
+    const events: ProtocolEvent[] = [];
+    const parser = new ProtocolParser((ev) => events.push(ev));
+
+    parser.feed('@console Serial Debug\n@console\n');
+
+    const consoleEvents = events.filter((e) => e.type === 'console');
+    expect(consoleEvents).toHaveLength(2);
+    expect(consoleEvents[0]).toEqual({ type: 'console', title: 'Serial Debug' });
+    expect(consoleEvents[1]).toEqual({ type: 'console', title: 'Serial Console' });
+  });
 });
 
 describe('chunkBytes', () => {
